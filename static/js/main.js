@@ -1,1190 +1,1828 @@
-from flask import Flask, render_template, render_template_string, request, jsonify, send_from_directory
-import sqlite3
-import os
-import shutil
-import base64
-import hashlib
-import hmac
-import json
-import time
-import urllib.parse
-import urllib.request
-import urllib.error
-from datetime import datetime, timezone
-from werkzeug.security import generate_password_hash, check_password_hash
-
-app = Flask(__name__)
-
-MAX_AUDIO_BYTES = 60 * 1024 * 1024  # 60 MB máximo por archivo completo
-app.config['MAX_CONTENT_LENGTH'] = 65 * 1024 * 1024
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-IS_VERCEL = os.environ.get('VERCEL') == '1'
-TURSO_URL = (os.environ.get('TURSO_DATABASE_URL') or '').strip()
-TURSO_TOKEN = (os.environ.get('TURSO_AUTH_TOKEN') or '').strip()
-USE_TURSO = bool(TURSO_URL and TURSO_TOKEN)
-
-if IS_VERCEL:
-    DB_PATH = '/tmp/usuarios_sistema.db'
-    UPLOAD_FOLDER = '/tmp/uploads'
-    LIVE_CODE_DIR = '/tmp/live_code'
-    origen_db = os.path.join(BASE_DIR, 'usuarios_sistema.db')
-    if not os.path.exists(DB_PATH) and os.path.exists(origen_db):
-        shutil.copy2(origen_db, DB_PATH)
-    os.makedirs(LIVE_CODE_DIR, exist_ok=True)
-else:
-    DB_PATH = os.path.join(BASE_DIR, 'usuarios_sistema.db')
-    UPLOAD_FOLDER = os.path.join(BASE_DIR, 'static', 'uploads')
-    LIVE_CODE_DIR = None
-
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
-
-
-class TursoHTTPCursor:
-    def __init__(self, http_url, token):
-        self.http_url = http_url
-        self.token = token
-        self.description = []
-        self._rows = []
-        self._idx = 0
-
-    def _encode_arg(self, val):
-        if val is None:
-            return {"type": "null"}
-        if isinstance(val, bool):
-            return {"type": "integer", "value": "1" if val else "0"}
-        if isinstance(val, int):
-            return {"type": "integer", "value": str(val)}
-        if isinstance(val, float):
-            return {"type": "float", "value": val}
-        return {"type": "text", "value": str(val)}
-
-    def _decode_cell(self, cell):
-        t = cell.get("type")
-        if t == "null":
-            return None
-        if t == "integer":
-            return int(cell["value"])
-        if t == "float":
-            return float(cell["value"])
-        if t == "blob":
-            return cell.get("base64", "")
-        return cell.get("value", "")
-
-    def execute(self, sql, params=()):
-        stmt = {"sql": sql}
-        if params:
-            stmt["args"] = [self._encode_arg(p) for p in params]
-
-        payload = json.dumps({
-            "requests": [
-                {"type": "execute", "stmt": stmt},
-                {"type": "close"}
-            ]
-        }).encode("utf-8")
-
-        req = urllib.request.Request(
-            f"{self.http_url}/v2/pipeline",
-            data=payload,
-            headers={
-                "Authorization": f"Bearer {self.token}",
-                "Content-Type": "application/json",
-                "User-Agent": "LogicSystem/261412"
-            },
-            method="POST"
-        )
-
-        try:
-            with urllib.request.urlopen(req, timeout=25) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", errors="ignore")
-            raise RuntimeError(f"Turso HTTP {e.code}: {detail}")
-
-        first = data["results"][0]
-        if first.get("type") == "error":
-            raise RuntimeError(first.get("error", {}).get("message", "Error SQL en Turso"))
-
-        result = first["response"]["result"]
-        cols = [c["name"] for c in result.get("cols", [])]
-        self.description = [(c,) for c in cols]
-        self._rows = [
-            tuple(self._decode_cell(cell) for cell in row)
-            for row in result.get("rows", [])
-        ]
-        self._idx = 0
-        return self
-
-    def fetchone(self):
-        if self._idx >= len(self._rows):
-            return None
-        row = self._rows[self._idx]
-        self._idx += 1
-        return row
-
-    def fetchall(self):
-        rem = self._rows[self._idx:]
-        self._idx = len(self._rows)
-        return rem
-
-
-class TursoHTTPConnection:
-    def __init__(self, url, token):
-        if url.startswith("libsql://"):
-            url = "https://" + url[len("libsql://"):]
-        elif url.startswith("turso://"):
-            url = "https://" + url[len("turso://"):]
-        self.http_url = url.rstrip("/")
-        self.token = token
-
-    def cursor(self):
-        return TursoHTTPCursor(self.http_url, self.token)
-
-    def commit(self):
-        pass
-
-    def close(self):
-        pass
-
-
-def get_db():
-    if USE_TURSO:
-        return TursoHTTPConnection(TURSO_URL, TURSO_TOKEN)
-    conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
-    conn.execute("PRAGMA busy_timeout = 30000")
-    return conn
-
-
-def run_db(fn):
-    last_err = None
-    for attempt in range(5):
-        conn = None
-        try:
-            conn = get_db()
-            result = fn(conn)
-            conn.commit()
-            return result
-        except Exception as e:
-            last_err = e
-            if "locked" in str(e).lower() and attempt < 4:
-                time.sleep(0.25 * (attempt + 1))
-                continue
-            raise
-        finally:
-            if conn is not None:
-                try:
-                    conn.close()
-                except Exception:
-                    pass
-    raise last_err
-
-
-def fetch_one_dict(cursor):
-    row = cursor.fetchone()
-    if not row:
-        return None
-    cols = [col[0] for col in cursor.description]
-    return dict(zip(cols, row))
-
-
-def fetch_all_dicts(cursor):
-    rows = cursor.fetchall()
-    if not rows:
-        return []
-    cols = [col[0] for col in cursor.description]
-    return [dict(zip(cols, r)) for r in rows]
-
-
-def ensure_user_images_table(cur):
-    cur.execute('''
-        CREATE TABLE IF NOT EXISTS user_images (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            correo TEXT NOT NULL,
-            titulo TEXT,
-            imagen TEXT NOT NULL,
-            created_at TEXT
-        )
-    ''')
-
-
-def ensure_audio_tables(cur):
-    cur.execute('''
-        CREATE TABLE IF NOT EXISTS audio_folders (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            correo TEXT NOT NULL,
-            nombre TEXT NOT NULL,
-            color TEXT DEFAULT '#b388ff',
-            created_at TEXT
-        )
-    ''')
-    cur.execute('''
-        CREATE TABLE IF NOT EXISTS user_audios (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            correo TEXT NOT NULL,
-            folder_id INTEGER,
-            titulo TEXT,
-            artista TEXT,
-            album TEXT,
-            genero TEXT,
-            anio TEXT,
-            comentarios TEXT,
-            portada TEXT,
-            audio_src TEXT NOT NULL,
-            filename TEXT,
-            mime_type TEXT,
-            created_at TEXT
-        )
-    ''')
-
-
-def generate_s3_presigned_put(endpoint, region, bucket, access_key, secret_key, object_key, content_type, expires=900):
-    now = datetime.now(timezone.utc)
-    amz_date = now.strftime('%Y%m%dT%H%M%SZ')
-    date_stamp = now.strftime('%Y%m%d')
-    parsed = urllib.parse.urlparse(endpoint.rstrip('/'))
-    host = parsed.netloc
-    base_path = parsed.path.rstrip('/')
-    encoded_key = urllib.parse.quote(object_key, safe='/')
-    canonical_uri = f"{base_path}/{bucket}/{encoded_key}"
-
-    credential_scope = f"{date_stamp}/{region}/s3/aws4_request"
-    query_params = {
-        'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
-        'X-Amz-Credential': f"{access_key}/{credential_scope}",
-        'X-Amz-Date': amz_date,
-        'X-Amz-Expires': str(expires),
-        'X-Amz-SignedHeaders': 'content-type;host'
-    }
-    canonical_querystring = '&'.join(
-        f"{urllib.parse.quote(k, safe='')}={urllib.parse.quote(v, safe='')}"
-        for k, v in sorted(query_params.items())
-    )
-    canonical_headers = f"content-type:{content_type}\nhost:{host}\n"
-    signed_headers = "content-type;host"
-    canonical_request = (
-        f"PUT\n{canonical_uri}\n{canonical_querystring}\n"
-        f"{canonical_headers}\n{signed_headers}\nUNSIGNED-PAYLOAD"
-    )
-
-    string_to_sign = (
-        f"AWS4-HMAC-SHA256\n{amz_date}\n{credential_scope}\n"
-        f"{hashlib.sha256(canonical_request.encode('utf-8')).hexdigest()}"
-    )
-
-    def _sign(key, msg):
-        return hmac.new(key, msg.encode('utf-8'), hashlib.sha256).digest()
-
-    k_date = _sign(f"AWS4{secret_key}".encode('utf-8'), date_stamp)
-    k_region = _sign(k_date, region)
-    k_service = _sign(k_region, 's3')
-    k_signing = _sign(k_service, 'aws4_request')
-    signature = hmac.new(k_signing, string_to_sign.encode('utf-8'), hashlib.sha256).hexdigest()
-
-    return f"{parsed.scheme}://{host}{canonical_uri}?{canonical_querystring}&X-Amz-Signature={signature}"
-
-
-def touch_presence(cur, correo, is_init=False):
-    if not correo:
-        return
-    now = int(time.time())
-    cur.execute("SELECT last_seen, session_start FROM usuarios WHERE LOWER(correo) = LOWER(?)", (correo,))
-    row = cur.fetchone()
-    if not row:
-        return
-    prev_seen = int(row[0]) if row[0] and str(row[0]).isdigit() else 0
-    sess_start = int(row[1]) if row[1] and str(row[1]).isdigit() else 0
-
-    if is_init or prev_seen == 0 or sess_start == 0 or (now - prev_seen) > 600:
-        sess_start = now
-        mins = 0
-    else:
-        mins = max(1, (now - sess_start) // 60)
-
-    cur.execute(
-        "UPDATE usuarios SET last_seen = ?, session_start = ?, active_minutes = ? WHERE LOWER(correo) = LOWER(?)",
-        (str(now), str(sess_start), mins, correo)
-    )
-
-
-def get_file_map():
-    return {
-        'html': ('templates/index.html', os.path.join(BASE_DIR, 'templates', 'index.html')),
-        'js': ('static/js/main.js', os.path.join(BASE_DIR, 'static', 'js', 'main.js')),
-        'py': ('servidor.py', os.path.join(BASE_DIR, 'servidor.py'))
-    }
-
-
-def read_project_file(key):
-    _, orig_path = get_file_map()[key]
-    if IS_VERCEL and LIVE_CODE_DIR:
-        live_path = os.path.join(LIVE_CODE_DIR, f"{key}.txt")
-        if os.path.exists(live_path):
-            with open(live_path, 'r', encoding='utf-8') as f:
-                return f.read()
-    with open(orig_path, 'r', encoding='utf-8') as f:
-        return f.read()
-
-
-def push_to_github(repo_path, content, token):
-    api_url = f"https://api.github.com/repos/Josh5401/Servidor/contents/{repo_path}"
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/vnd.github+json",
-        "User-Agent": "LogicSystem-Admin"
-    }
-    req_get = urllib.request.Request(api_url, headers=headers)
-    with urllib.request.urlopen(req_get) as resp:
-        sha = json.loads(resp.read().decode('utf-8'))['sha']
-
-    payload = json.dumps({
-        "message": f"Actualización desde panel admin: {repo_path}",
-        "content": base64.b64encode(content.encode('utf-8')).decode('utf-8'),
-        "sha": sha
-    }).encode('utf-8')
-
-    req_put = urllib.request.Request(api_url, data=payload, headers=headers, method='PUT')
-    urllib.request.urlopen(req_put)
-
-
-def init_db():
-    def _setup(conn):
-        cur = conn.cursor()
-        cur.execute('''
-            CREATE TABLE IF NOT EXISTS usuarios (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                nombre TEXT,
-                correo TEXT UNIQUE,
-                password TEXT,
-                foto TEXT DEFAULT 'default.png',
-                rango TEXT DEFAULT 'User',
-                fecha_nac TEXT,
-                user_unico TEXT UNIQUE,
-                cumpleanos TEXT,
-                last_seen TEXT,
-                session_start TEXT,
-                active_minutes INTEGER DEFAULT 0
-            )
-        ''')
-
-        ensure_user_images_table(cur)
-        ensure_audio_tables(cur)
-
-        for col_def in [
-            "cumpleanos TEXT",
-            "last_seen TEXT",
-            "session_start TEXT",
-            "active_minutes INTEGER DEFAULT 0"
-        ]:
-            try:
-                cur.execute(f"ALTER TABLE usuarios ADD COLUMN {col_def}")
-            except Exception:
-                pass
-
-        if USE_TURSO:
-            cur.execute("SELECT COUNT(*) FROM usuarios")
-            total = cur.fetchone()[0]
-            local_seed = os.path.join(BASE_DIR, 'usuarios_sistema.db')
-            if total == 0 and os.path.exists(local_seed):
-                try:
-                    lconn = sqlite3.connect(local_seed)
-                    lcur = lconn.cursor()
-                    lcur.execute("SELECT nombre, correo, password, foto, rango, fecha_nac, user_unico FROM usuarios")
-                    for row in lcur.fetchall():
-                        cur.execute('''
-                            INSERT OR IGNORE INTO usuarios (nombre, correo, password, foto, rango, fecha_nac, user_unico)
-                            VALUES (?, ?, ?, ?, ?, ?, ?)
-                        ''', row)
-                    lconn.close()
-                except Exception as me:
-                    print("Aviso migración Turso:", me)
-
-        mi_correo = "avion18040@gmail.com"
-        cur.execute("SELECT id FROM usuarios WHERE correo = ?", (mi_correo,))
-        if not cur.fetchone():
-            hash_pass = generate_password_hash('123095', method='pbkdf2:sha256')
-            cur.execute('''
-                INSERT INTO usuarios (nombre, correo, password, rango, user_unico, fecha_nac)
-                VALUES ('Admin Logic', ?, ?, 'Admin', 'Avion18', 'BETA 261412')
-            ''', (mi_correo, hash_pass))
-
-    try:
-        run_db(_setup)
-    except Exception as e:
-        print("Aviso init_db:", e)
-
-
-init_db()
-
-
-@app.route('/')
-def index():
-    if IS_VERCEL and LIVE_CODE_DIR and os.path.exists(os.path.join(LIVE_CODE_DIR, 'html.txt')):
-        return render_template_string(read_project_file('html'))
-    return render_template('index.html')
-
-
-@app.route('/static/js/main.js')
-def serve_main_js():
-    if IS_VERCEL and LIVE_CODE_DIR and os.path.exists(os.path.join(LIVE_CODE_DIR, 'js.txt')):
-        return read_project_file('js'), 200, {'Content-Type': 'application/javascript; charset=utf-8'}
-    return send_from_directory(os.path.join(BASE_DIR, 'static', 'js'), 'main.js')
-
-
-@app.route('/uploads/<filename>')
-def get_upload(filename):
-    ruta_tmp = os.path.join(app.config['UPLOAD_FOLDER'], filename)
-    if os.path.exists(ruta_tmp):
-        return send_from_directory(app.config['UPLOAD_FOLDER'], filename)
-
-    ruta_static = os.path.join(BASE_DIR, 'static', 'uploads', filename)
-    if os.path.exists(ruta_static):
-        return send_from_directory(os.path.join(BASE_DIR, 'static', 'uploads'), filename)
-
-    svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-        <rect width="100" height="100" fill="#1a2a6c"/>
-        <circle cx="50" cy="38" r="18" fill="#ffffff"/>
-        <path d="M20 88 C20 65, 80 65, 80 88" fill="#ffffff"/>
-    </svg>'''
-    return svg, 200, {'Content-Type': 'image/svg+xml'}
-
-
-@app.route('/api/register', methods=['POST'])
-def register():
-    data = request.get_json(silent=True) or {}
-    now_str = str(int(time.time()))
-    nombre = (data.get('nombre') or '').strip()
-    correo = (data.get('correo') or '').strip().lower()
-    password = data.get('password') or ''
-    apodo = (data.get('user_unico') or '').strip().lstrip('@')
-    cumpleanos = (data.get('cumpleanos') or '').strip()
-
-    if not nombre or not correo or not password:
-        return jsonify({"status": "error", "message": "Completa todos los campos obligatorios"})
-    if len(apodo) < 3:
-        return jsonify({"status": "error", "message": "El apodo debe tener al menos 3 caracteres"})
-
-    def _insert(conn):
-        cur = conn.cursor()
-        try:
-            cur.execute("ALTER TABLE usuarios ADD COLUMN cumpleanos TEXT")
-        except Exception:
-            pass
-
-        hash_pass = generate_password_hash(password, method='pbkdf2:sha256')
-        cur.execute('''
-            INSERT INTO usuarios (nombre, correo, password, fecha_nac, user_unico, cumpleanos, rango, last_seen, session_start, active_minutes)
-            VALUES (?, ?, ?, ?, ?, ?, 'User', ?, ?, 0)
-        ''', (
+const SESSION_KEY = 'logic_system_session_v2';
+const INACTIVITY_LIMIT_MS = 10 * 60 * 1000; // 10 minutos
+const MAX_AUDIO_BYTES = 60 * 1024 * 1024; // 60 MB máximo por archivo completo
+
+const app = {
+    currentUser: null,
+    lastView: 'authView',
+    activeUserTab: 'version',
+    tempAuth: null,
+    usersCache: [],
+    serverNow: Math.floor(Date.now() / 1000),
+    pingTimer: null,
+    usersRefreshTimer: null,
+    inactivityTimer: null,
+    lastActivityWrite: 0,
+
+    // Archivos de avatar recortados listos para subir
+    pendingRegAvatarFile: null,
+    pendingAvatarFile: null,
+    regRawDataUrl: null,
+    editRawDataUrl: null,
+
+    // Estado del editor interactivo de avatar
+    cropState: {
+        mode: 'edit',
+        imgObj: null,
+        srcUrl: '',
+        zoom: 1,
+        x: 0,
+        y: 0,
+        dragging: false,
+        startX: 0,
+        startY: 0,
+        pinchStartDist: 0,
+        pinchStartZoom: 1
+    },
+
+    // Estado del módulo de Audio y Carpetas
+    audioFoldersCache: [],
+    userAudiosCache: [],
+    selectedFolderFilter: 'all', // 'all' | 'none' | folder_id
+    selectedFolderColor: '#b388ff',
+    currentAudioCoverData: '',
+    currentPlayingAudio: null,
+
+    async init() {
+        console.log("Logic System Beta 261412 Online");
+        this.applyVersionColors();
+        this.bindCropperEvents();
+        this.bindActivityListeners();
+        await this.restoreSessionIfValid();
+    },
+
+    async postJson(url, payload) {
+        const resp = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const raw = await resp.text();
+        let data = null;
+        try {
+            data = JSON.parse(raw);
+        } catch (e) {
+            throw new Error(`HTTP ${resp.status}: Respuesta inesperada del servidor`);
+        }
+        if (!resp.ok && data?.status !== 'error') {
+            throw new Error(data?.message || `Error HTTP ${resp.status}`);
+        }
+        return data;
+    },
+
+    uploadWithProgress(url, method, body, headers = {}, onProgress = null) {
+        return new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open(method, url, true);
+            Object.entries(headers).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+
+            if (xhr.upload && typeof onProgress === 'function') {
+                xhr.upload.onprogress = (e) => {
+                    if (e.lengthComputable) {
+                        const pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
+                        onProgress(pct);
+                    }
+                };
+            }
+
+            xhr.onload = () => {
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    resolve({ status: xhr.status, responseText: xhr.responseText });
+                } else {
+                    let msg = `Error HTTP ${xhr.status}`;
+                    try {
+                        const parsed = JSON.parse(xhr.responseText);
+                        msg = parsed?.error?.message || parsed?.message || msg;
+                    } catch (e) {}
+                    reject(new Error(msg));
+                }
+            };
+
+            xhr.onerror = () => reject(new Error("Error de red al subir el archivo de audio."));
+            xhr.send(body);
+        });
+    },
+
+    /* --- CÓDIGO DE COLORES POR TIPO DE VERSIÓN --- */
+    getVersionTier(text) {
+        const str = String(text || '').toLowerCase();
+        if (str.includes('oficial') || str.includes('official')) return 'ver-official';
+        if (str.includes('beta') && /\d{4,}/.test(str)) return 'ver-lilac';
+        if (str.includes('beta') && /\d+\.\d+/.test(str)) return 'ver-subbeta';
+        if (str.includes('beta')) return 'ver-beta';
+        return 'ver-beta';
+    },
+
+    applyVersionColors() {
+        document.querySelectorAll('.changelog-item').forEach(item => {
+            const label = item.getAttribute('data-version') || item.querySelector('.ver-pill')?.innerText || '';
+            const tier = this.getVersionTier(label);
+            item.classList.remove('ver-official', 'ver-beta', 'ver-subbeta', 'ver-lilac');
+            item.classList.add(tier);
+        });
+    },
+
+    /* --- PERSISTENCIA DE SESIÓN Y CIERRE POR 10 MIN DE INACTIVIDAD --- */
+    saveSessionState(touchNow = true) {
+        if (!this.currentUser) return;
+        const prev = this.readSessionState();
+        const payload = {
+            user: this.currentUser,
+            lastView: this.lastView,
+            activeUserTab: this.activeUserTab,
+            lastActivity: touchNow ? Date.now() : (prev?.lastActivity || Date.now())
+        };
+        try {
+            localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
+        } catch (e) {}
+    },
+
+    readSessionState() {
+        try {
+            const raw = localStorage.getItem(SESSION_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch (e) {
+            return null;
+        }
+    },
+
+    clearSessionState() {
+        try {
+            localStorage.removeItem(SESSION_KEY);
+        } catch (e) {}
+    },
+
+    recordUserActivity() {
+        if (!this.currentUser) return;
+        const now = Date.now();
+        if (now - this.lastActivityWrite < 2500) return;
+        this.lastActivityWrite = now;
+        this.saveSessionState(true);
+    },
+
+    bindActivityListeners() {
+        ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click'].forEach(evt => {
+            window.addEventListener(evt, () => this.recordUserActivity(), { passive: true });
+        });
+    },
+
+    startInactivityWatcher() {
+        if (this.inactivityTimer) clearInterval(this.inactivityTimer);
+        this.inactivityTimer = setInterval(() => {
+            if (!this.currentUser) return;
+            const state = this.readSessionState();
+            const lastAct = state?.lastActivity || this.lastActivityWrite || Date.now();
+            if ((Date.now() - lastAct) >= INACTIVITY_LIMIT_MS) {
+                this.logout('inactivity');
+            }
+        }, 5000);
+    },
+
+    async restoreSessionIfValid() {
+        const state = this.readSessionState();
+        if (!state || !state.user) return;
+
+        const elapsed = Date.now() - (state.lastActivity || 0);
+        if (elapsed >= INACTIVITY_LIMIT_MS) {
+            this.clearSessionState();
+            this.showSessionNotice("La sesión anterior se cerró automáticamente por 10 minutos de inactividad.");
+            return;
+        }
+
+        this.currentUser = state.user;
+        this.activeUserTab = state.activeUserTab || 'version';
+        this.lastActivityWrite = Date.now();
+        this.saveSessionState(true);
+        await this.sync(true);
+    },
+
+    showSessionNotice(msg) {
+        const box = document.getElementById('sessionNotice');
+        if (!box) return;
+        if (!msg) {
+            box.classList.add('hidden');
+            box.innerText = '';
+            return;
+        }
+        box.innerText = msg;
+        box.classList.remove('hidden');
+    },
+
+    logout(reason = 'manual') {
+        this.clearSessionState();
+        this.currentUser = null;
+        if (this.pingTimer) clearInterval(this.pingTimer);
+        if (this.usersRefreshTimer) clearInterval(this.usersRefreshTimer);
+        if (this.inactivityTimer) clearInterval(this.inactivityTimer);
+
+        const player = document.getElementById('mainAudioPlayer');
+        if (player) { player.pause(); player.src = ''; }
+
+        ['settingsView', 'adminView', 'userPanelView', 'topIcon', 'avatarCropperModal', 'imageLightbox', 'folderModal', 'audioModal'].forEach(id => {
+            document.getElementById(id)?.classList.add('hidden');
+        });
+        document.getElementById('authView')?.classList.remove('hidden');
+        this.closeReg();
+
+        if (reason === 'inactivity') {
+            this.showSessionNotice("Tu sesión se cerró por 10 minutos de inactividad.");
+        } else {
+            this.showSessionNotice("");
+        }
+    },
+
+    /* --- UTILIDADES DE IMAGEN Y EDITOR INTERACTIVO DE AVATAR --- */
+    photoUrl(foto, cacheBust = false) {
+        if (!foto) return '/uploads/default.png';
+        if (foto.startsWith('data:') || foto.startsWith('blob:') || foto.startsWith('http://') || foto.startsWith('https://')) {
+            return foto;
+        }
+        return `/uploads/${foto}${cacheBust ? '?t=' + Date.now() : ''}`;
+    },
+
+    compressImage(fileOrBlob, maxSize = 420, quality = 0.88) {
+        return new Promise((resolve) => {
+            if (!fileOrBlob) return resolve(null);
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    let { width, height } = img;
+                    if (width > maxSize || height > maxSize) {
+                        if (width > height) {
+                            height = Math.round((height * maxSize) / width);
+                            width = maxSize;
+                        } else {
+                            width = Math.round((width * maxSize) / height);
+                            height = maxSize;
+                        }
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+                    canvas.toBlob((blob) => {
+                        if (!blob) return resolve(fileOrBlob);
+                        resolve(new File([blob], 'image.jpg', { type: 'image/jpeg' }));
+                    }, 'image/jpeg', quality);
+                };
+                img.onerror = () => resolve(fileOrBlob);
+                img.src = e.target.result;
+            };
+            reader.onerror = () => resolve(fileOrBlob);
+            reader.readAsDataURL(fileOrBlob);
+        });
+    },
+
+    blobToDataUrl(blob) {
+        return new Promise((resolve) => {
+            if (!blob) return resolve('');
+            const reader = new FileReader();
+            reader.onload = (e) => resolve(e.target.result || '');
+            reader.onerror = () => resolve('');
+            reader.readAsDataURL(blob);
+        });
+    },
+
+    handleAvatarSelect(file, mode) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const dataUrl = e.target.result;
+            if (mode === 'reg') this.regRawDataUrl = dataUrl;
+            else this.editRawDataUrl = dataUrl;
+            this.openAvatarCropper(dataUrl, mode);
+        };
+        reader.readAsDataURL(file);
+    },
+
+    reopenCropper(mode) {
+        if (mode === 'reg') {
+            const src = this.regRawDataUrl || document.getElementById('regFotoPreview')?.src;
+            if (src) this.openAvatarCropper(src, 'reg');
+        } else {
+            const src = this.editRawDataUrl || document.getElementById('editFotoPreview')?.src;
+            if (src) this.openAvatarCropper(src, 'edit');
+        }
+    },
+
+    openAvatarCropper(srcUrl, mode) {
+        const modal = document.getElementById('avatarCropperModal');
+        const imgEl = document.getElementById('cropperImg');
+        if (!modal || !imgEl) return;
+
+        this.cropState.mode = mode;
+        this.cropState.srcUrl = srcUrl;
+        this.cropState.x = 0;
+        this.cropState.y = 0;
+
+        const loader = new Image();
+        loader.crossOrigin = 'anonymous';
+        loader.onload = () => {
+            this.cropState.imgObj = loader;
+            const stageSize = document.getElementById('cropperStage')?.clientWidth || 270;
+            const minSide = Math.min(loader.naturalWidth || 270, loader.naturalHeight || 270);
+            const initialZoom = stageSize / minSide;
+            this.cropState.zoom = Math.max(0.4, Math.min(3.5, initialZoom));
+
+            const slider = document.getElementById('cropZoomSlider');
+            if (slider) slider.value = this.cropState.zoom.toFixed(2);
+
+            imgEl.src = srcUrl;
+            this.updateCropperTransform();
+            modal.classList.remove('hidden');
+        };
+        loader.src = srcUrl;
+    },
+
+    closeAvatarCropper() {
+        document.getElementById('avatarCropperModal')?.classList.add('hidden');
+    },
+
+    resetCropTransform() {
+        const loader = this.cropState.imgObj;
+        const stageSize = document.getElementById('cropperStage')?.clientWidth || 270;
+        if (loader) {
+            const minSide = Math.min(loader.naturalWidth || stageSize, loader.naturalHeight || stageSize);
+            this.cropState.zoom = Math.max(0.4, Math.min(3.5, stageSize / minSide));
+        } else {
+            this.cropState.zoom = 1;
+        }
+        this.cropState.x = 0;
+        this.cropState.y = 0;
+        const slider = document.getElementById('cropZoomSlider');
+        if (slider) slider.value = this.cropState.zoom.toFixed(2);
+        this.updateCropperTransform();
+    },
+
+    setCropZoom(val) {
+        this.cropState.zoom = Math.max(0.4, Math.min(3.5, parseFloat(val) || 1));
+        this.updateCropperTransform();
+    },
+
+    stepCropZoom(delta) {
+        const next = Math.max(0.4, Math.min(3.5, this.cropState.zoom + delta));
+        this.cropState.zoom = next;
+        const slider = document.getElementById('cropZoomSlider');
+        if (slider) slider.value = next.toFixed(2);
+        this.updateCropperTransform();
+    },
+
+    updateCropperTransform() {
+        const imgEl = document.getElementById('cropperImg');
+        if (!imgEl) return;
+        const { x, y, zoom } = this.cropState;
+        imgEl.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${zoom})`;
+    },
+
+    bindCropperEvents() {
+        const stage = document.getElementById('cropperStage');
+        if (!stage) return;
+
+        stage.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            this.cropState.dragging = true;
+            this.cropState.startX = e.clientX - this.cropState.x;
+            this.cropState.startY = e.clientY - this.cropState.y;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!this.cropState.dragging) return;
+            this.cropState.x = e.clientX - this.cropState.startX;
+            this.cropState.y = e.clientY - this.cropState.startY;
+            this.updateCropperTransform();
+        });
+
+        window.addEventListener('mouseup', () => {
+            this.cropState.dragging = false;
+        });
+
+        stage.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.1 : -0.1;
+            this.stepCropZoom(delta);
+        }, { passive: false });
+
+        stage.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+                this.cropState.dragging = true;
+                this.cropState.startX = e.touches[0].clientX - this.cropState.x;
+                this.cropState.startY = e.touches[0].clientY - this.cropState.y;
+            } else if (e.touches.length === 2) {
+                this.cropState.dragging = false;
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                this.cropState.pinchStartDist = Math.hypot(dx, dy);
+                this.cropState.pinchStartZoom = this.cropState.zoom;
+            }
+        }, { passive: true });
+
+        stage.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            if (e.touches.length === 1 && this.cropState.dragging) {
+                this.cropState.x = e.touches[0].clientX - this.cropState.startX;
+                this.cropState.y = e.touches[0].clientY - this.cropState.startY;
+                this.updateCropperTransform();
+            } else if (e.touches.length === 2 && this.cropState.pinchStartDist > 0) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const dist = Math.hypot(dx, dy);
+                const scaleFactor = dist / this.cropState.pinchStartDist;
+                this.setCropZoom(this.cropState.pinchStartZoom * scaleFactor);
+                const slider = document.getElementById('cropZoomSlider');
+                if (slider) slider.value = this.cropState.zoom.toFixed(2);
+            }
+        }, { passive: false });
+
+        stage.addEventListener('touchend', () => {
+            this.cropState.dragging = false;
+            this.cropState.pinchStartDist = 0;
+        });
+    },
+
+    applyAvatarCrop() {
+        const img = this.cropState.imgObj;
+        const stage = document.getElementById('cropperStage');
+        if (!img || !stage) return;
+
+        const stageSize = stage.clientWidth || 270;
+        const outputSize = 360;
+        const ratio = outputSize / stageSize;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = outputSize;
+        canvas.height = outputSize;
+        const ctx = canvas.getContext('2d');
+
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, outputSize, outputSize);
+
+        ctx.save();
+        ctx.translate(outputSize / 2 + this.cropState.x * ratio, outputSize / 2 + this.cropState.y * ratio);
+        ctx.scale(this.cropState.zoom * ratio, this.cropState.zoom * ratio);
+        ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+        ctx.restore();
+
+        const croppedDataUrl = canvas.toDataURL('image/jpeg', 0.88);
+        canvas.toBlob((blob) => {
+            if (!blob) return;
+            const croppedFile = new File([blob], 'avatar_cropped.jpg', { type: 'image/jpeg' });
+            if (this.cropState.mode === 'reg') {
+                this.pendingRegAvatarFile = croppedFile;
+                const prev = document.getElementById('regFotoPreview');
+                if (prev) prev.src = croppedDataUrl;
+                document.getElementById('btnRecropReg')?.classList.remove('hidden');
+            } else {
+                this.pendingAvatarFile = croppedFile;
+                const prev = document.getElementById('editFotoPreview');
+                if (prev) prev.src = croppedDataUrl;
+            }
+            this.closeAvatarCropper();
+        }, 'image/jpeg', 0.88);
+    },
+
+    /* --- REGISTRO --- */
+    openReg() {
+        const regBox = document.getElementById('regBox');
+        if (!regBox) return;
+        this.showSessionNotice("");
+        this.pendingRegAvatarFile = null;
+        this.regRawDataUrl = null;
+        document.getElementById('loginBox')?.classList.add('hidden');
+        document.getElementById('welcomeBox')?.classList.add('hidden');
+        document.getElementById('btnRecropReg')?.classList.add('hidden');
+        ['regNombre', 'regUser', 'regCorreo', 'regPass', 'regCumple', 'regFoto'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+        const prev = document.getElementById('regFotoPreview');
+        if (prev) prev.src = '/uploads/default.png';
+        regBox.classList.remove('hidden');
+    },
+
+    closeReg() {
+        document.getElementById('regBox')?.classList.add('hidden');
+        document.getElementById('welcomeBox')?.classList.add('hidden');
+        document.getElementById('loginBox')?.classList.remove('hidden');
+    },
+
+    async finishReg() {
+        const nombre = document.getElementById('regNombre').value.trim();
+        const apodo = document.getElementById('regUser').value.trim().replace(/^@+/, '');
+        const correo = document.getElementById('regCorreo').value.trim().toLowerCase();
+        const password = document.getElementById('regPass').value;
+        const cumpleanos = document.getElementById('regCumple').value;
+
+        if (!nombre) return alert("Por favor escribe tu nombre completo.");
+        if (apodo.length < 3) return alert("El apodo debe tener al menos 3 caracteres.");
+        if (!correo || !correo.includes('@')) return alert("Por favor escribe un correo válido.");
+        if (!password) return alert("Por favor crea una contraseña.");
+
+        const btn = document.getElementById('btnFinishReg');
+        btn.disabled = true;
+        btn.innerText = "CREANDO...";
+
+        const data = {
             nombre,
             correo,
-            hash_pass,
-            data.get('fecha_nac', 'BETA 261412'),
-            apodo,
+            password,
+            user_unico: apodo,
             cumpleanos,
-            now_str,
-            now_str
-        ))
-
-    try:
-        run_db(_insert)
-        return jsonify({"status": "success"})
-    except Exception as e:
-        err = str(e)
-        if "UNIQUE" in err.upper() or "CONSTRAINT" in err.upper():
-            return jsonify({"status": "error", "message": "El correo o apodo ya existe"})
-        return jsonify({"status": "error", "message": err})
-
-
-@app.route('/api/login', methods=['POST'])
-def login():
-    data = request.json
-
-    def _auth(conn):
-        cur = conn.cursor()
-        cur.execute("SELECT * FROM usuarios WHERE LOWER(correo) = LOWER(?)", (data['email'],))
-        user = fetch_one_dict(cur)
-        if user and check_password_hash(user['password'], data['password']):
-            touch_presence(cur, user['correo'], is_init=True)
-            user.pop('password', None)
-            return user
-        return None
-
-    try:
-        user = run_db(_auth)
-        if user:
-            return jsonify({"status": "success", **user})
-        return jsonify({"status": "error", "message": "Denegado"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
-
-
-@app.route('/api/update_profile', methods=['POST'])
-def update_profile():
-    data = request.get_json(silent=True) or {}
-    correo = (data.get('correo') or '').strip().lower()
-    nombre = (data.get('nombre') or '').strip()
-    apodo = (data.get('user_unico') or '').strip().lstrip('@')
-    cumpleanos = (data.get('cumpleanos') or '').strip()
-
-    if not correo or not nombre:
-        return jsonify({"status": "error", "message": "El nombre no puede estar vacío"})
-    if len(apodo) < 3:
-        return jsonify({"status": "error", "message": "El apodo debe tener al menos 3 caracteres"})
-
-    def _update(conn):
-        cur = conn.cursor()
-        try:
-            cur.execute("ALTER TABLE usuarios ADD COLUMN cumpleanos TEXT")
-        except Exception:
-            pass
-
-        cur.execute(
-            "SELECT id FROM usuarios WHERE LOWER(user_unico) = LOWER(?) AND LOWER(correo) != LOWER(?)",
-            (apodo, correo)
-        )
-        if cur.fetchone():
-            return None, "Ese apodo ya está ocupado por otro usuario"
-
-        cur.execute(
-            """UPDATE usuarios
-               SET nombre = ?, user_unico = ?, cumpleanos = ?
-               WHERE LOWER(correo) = LOWER(?)""",
-            (nombre, apodo, cumpleanos, correo)
-        )
-        cur.execute(
-            "SELECT id, nombre, correo, foto, rango, fecha_nac, user_unico, cumpleanos FROM usuarios WHERE LOWER(correo) = LOWER(?)",
-            (correo,)
-        )
-        return fetch_one_dict(cur), None
-
-    try:
-        updated_user, err_msg = run_db(_update)
-        if err_msg:
-            return jsonify({"status": "error", "message": err_msg})
-        if not updated_user:
-            return jsonify({"status": "error", "message": "Usuario no encontrado"})
-        return jsonify({"status": "success", "user": updated_user})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
-
-
-@app.route('/api/ping', methods=['POST'])
-def ping_activity():
-    data = request.get_json(silent=True) or {}
-    correo = (data.get('correo') or '').strip().lower()
-    is_init = bool(data.get('init'))
-    if not correo:
-        return jsonify({"status": "ignored"})
-
-    try:
-        run_db(lambda conn: touch_presence(conn.cursor(), correo, is_init=is_init))
-        return jsonify({"status": "success"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
-
-
-@app.route('/api/upload_photo', methods=['POST'])
-def upload_photo():
-    foto = request.files.get('foto')
-    correo = request.form.get('correo')
-
-    if not foto or not correo:
-        return jsonify({"status": "error", "message": "Datos incompletos"})
-
-    try:
-        raw_bytes = foto.read()
-        mime = foto.mimetype or 'image/jpeg'
-
-        if USE_TURSO and len(raw_bytes) <= 450 * 1024:
-            valor_foto = f"data:{mime};base64,{base64.b64encode(raw_bytes).decode('utf-8')}"
-        else:
-            nombre_archivo = f"user_{correo.replace('@', '_')}.png"
-            ruta = os.path.join(app.config['UPLOAD_FOLDER'], nombre_archivo)
-            with open(ruta, 'wb') as f:
-                f.write(raw_bytes)
-            valor_foto = nombre_archivo
-
-        def _save_photo(conn):
-            cur = conn.cursor()
-            cur.execute("UPDATE usuarios SET foto=? WHERE LOWER(correo)=LOWER(?)", (valor_foto, correo))
-
-        run_db(_save_photo)
-        return jsonify({"status": "success", "foto": valor_foto})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
-
-
-@app.route('/api/user_images/list', methods=['POST'])
-def list_user_images():
-    data = request.get_json(silent=True) or {}
-    correo = (data.get('correo') or '').strip().lower()
-    if not correo:
-        return jsonify({"status": "error", "message": "Correo requerido"})
-
-    def _get_imgs(conn):
-        cur = conn.cursor()
-        ensure_user_images_table(cur)
-        cur.execute(
-            "SELECT id, titulo, imagen, created_at FROM user_images WHERE LOWER(correo) = LOWER(?) ORDER BY id DESC",
-            (correo,)
-        )
-        return fetch_all_dicts(cur)
-
-    try:
-        images = run_db(_get_imgs)
-        return jsonify({"status": "success", "images": images})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
-
-
-@app.route('/api/user_images/upload', methods=['POST'])
-def upload_user_image():
-    foto = request.files.get('foto')
-    correo = (request.form.get('correo') or '').strip().lower()
-    titulo = (request.form.get('titulo') or '').strip()
-
-    if not foto or not correo:
-        return jsonify({"status": "error", "message": "Selecciona una imagen primero"})
-
-    try:
-        raw_bytes = foto.read()
-        if len(raw_bytes) > 850 * 1024:
-            return jsonify({"status": "error", "message": "La imagen es demasiado pesada"})
-
-        mime = foto.mimetype or 'image/jpeg'
-        if USE_TURSO:
-            valor_img = f"data:{mime};base64,{base64.b64encode(raw_bytes).decode('utf-8')}"
-        else:
-            nombre_archivo = f"gal_{int(time.time() * 1000)}_{correo.replace('@', '_')}.jpg"
-            ruta = os.path.join(app.config['UPLOAD_FOLDER'], nombre_archivo)
-            with open(ruta, 'wb') as f:
-                f.write(raw_bytes)
-            valor_img = nombre_archivo
-
-        fecha_str = time.strftime("%d/%m/%Y %H:%M")
-
-        def _insert_img(conn):
-            cur = conn.cursor()
-            ensure_user_images_table(cur)
-            cur.execute(
-                "INSERT INTO user_images (correo, titulo, imagen, created_at) VALUES (?, ?, ?, ?)",
-                (correo, titulo, valor_img, fecha_str)
-            )
-
-        run_db(_insert_img)
-        return jsonify({"status": "success"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
-
-
-@app.route('/api/user_images/delete', methods=['POST'])
-def delete_user_image():
-    data = request.get_json(silent=True) or {}
-    img_id = data.get('id')
-    correo = (data.get('correo') or '').strip().lower()
-
-    if not img_id or not correo:
-        return jsonify({"status": "error", "message": "Datos incompletos"})
-
-    def _del_img(conn):
-        cur = conn.cursor()
-        ensure_user_images_table(cur)
-        cur.execute("DELETE FROM user_images WHERE id = ? AND LOWER(correo) = LOWER(?)", (img_id, correo))
-
-    try:
-        run_db(_del_img)
-        return jsonify({"status": "success"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
-
-
-# --- CARPETAS DE AUDIO ---
-@app.route('/api/audio_folders/list', methods=['POST'])
-def list_audio_folders():
-    data = request.get_json(silent=True) or {}
-    correo = (data.get('correo') or '').strip().lower()
-    if not correo:
-        return jsonify({"status": "error", "message": "Correo requerido"})
-
-    def _get(conn):
-        cur = conn.cursor()
-        ensure_audio_tables(cur)
-        cur.execute(
-            "SELECT id, nombre, color, created_at FROM audio_folders WHERE LOWER(correo) = LOWER(?) ORDER BY id ASC",
-            (correo,)
-        )
-        return fetch_all_dicts(cur)
-
-    try:
-        folders = run_db(_get)
-        return jsonify({"status": "success", "folders": folders})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
-
-
-@app.route('/api/audio_folders/create', methods=['POST'])
-def create_audio_folder():
-    data = request.get_json(silent=True) or {}
-    correo = (data.get('correo') or '').strip().lower()
-    nombre = (data.get('nombre') or '').strip()
-    color = (data.get('color') or '#b388ff').strip()
-
-    if not correo or not nombre:
-        return jsonify({"status": "error", "message": "Escribe un nombre para la carpeta"})
-
-    fecha_str = time.strftime("%d/%m/%Y")
-
-    def _ins(conn):
-        cur = conn.cursor()
-        ensure_audio_tables(cur)
-        cur.execute(
-            "INSERT INTO audio_folders (correo, nombre, color, created_at) VALUES (?, ?, ?, ?)",
-            (correo, nombre, color, fecha_str)
-        )
-
-    try:
-        run_db(_ins)
-        return jsonify({"status": "success"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
-
-
-@app.route('/api/audio_folders/update', methods=['POST'])
-def update_audio_folder():
-    data = request.get_json(silent=True) or {}
-    folder_id = data.get('id')
-    correo = (data.get('correo') or '').strip().lower()
-    nombre = (data.get('nombre') or '').strip()
-    color = (data.get('color') or '#b388ff').strip()
-
-    if not folder_id or not correo or not nombre:
-        return jsonify({"status": "error", "message": "Datos incompletos"})
-
-    def _upd(conn):
-        cur = conn.cursor()
-        ensure_audio_tables(cur)
-        cur.execute(
-            "UPDATE audio_folders SET nombre = ?, color = ? WHERE id = ? AND LOWER(correo) = LOWER(?)",
-            (nombre, color, folder_id, correo)
-        )
-
-    try:
-        run_db(_upd)
-        return jsonify({"status": "success"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
-
-
-@app.route('/api/audio_folders/delete', methods=['POST'])
-def delete_audio_folder():
-    data = request.get_json(silent=True) or {}
-    folder_id = data.get('id')
-    correo = (data.get('correo') or '').strip().lower()
-
-    if not folder_id or not correo:
-        return jsonify({"status": "error", "message": "Datos incompletos"})
-
-    def _del(conn):
-        cur = conn.cursor()
-        ensure_audio_tables(cur)
-        cur.execute(
-            "UPDATE user_audios SET folder_id = NULL WHERE folder_id = ? AND LOWER(correo) = LOWER(?)",
-            (folder_id, correo)
-        )
-        cur.execute(
-            "DELETE FROM audio_folders WHERE id = ? AND LOWER(correo) = LOWER(?)",
-            (folder_id, correo)
-        )
-
-    try:
-        run_db(_del)
-        return jsonify({"status": "success"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
-
-
-# --- GESTOR DE AUDIO COMPLETO (HASTA 60 MB SIN FRAGMENTOS) ---
-@app.route('/api/user_audios/list', methods=['POST'])
-def list_user_audios():
-    data = request.get_json(silent=True) or {}
-    correo = (data.get('correo') or '').strip().lower()
-    if not correo:
-        return jsonify({"status": "error", "message": "Correo requerido"})
-
-    def _get(conn):
-        cur = conn.cursor()
-        ensure_audio_tables(cur)
-        cur.execute(
-            """SELECT id, folder_id, titulo, artista, album, genero, anio, comentarios,
-                      portada, audio_src, filename, mime_type, created_at
-               FROM user_audios WHERE LOWER(correo) = LOWER(?) ORDER BY id DESC""",
-            (correo,)
-        )
-        return fetch_all_dicts(cur)
-
-    try:
-        audios = run_db(_get)
-        return jsonify({"status": "success", "audios": audios})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
-
-
-@app.route('/api/user_audios/prepare_upload', methods=['POST'])
-def prepare_audio_upload():
-    data = request.get_json(silent=True) or {}
-    correo = (data.get('correo') or '').strip().lower()
-    file_size = int(data.get('file_size') or 0)
-    filename = (data.get('filename') or 'audio.mp3').strip()
-    mime_type = (data.get('mime_type') or 'audio/mpeg').strip()
-
-    if not correo:
-        return jsonify({"status": "error", "message": "Correo requerido"})
-    if file_size <= 0:
-        return jsonify({"status": "error", "message": "El archivo de audio está vacío"})
-    if file_size > MAX_AUDIO_BYTES:
-        mb = round(file_size / (1024 * 1024), 1)
-        return jsonify({"status": "error", "message": f"El audio pesa {mb} MB y supera el límite máximo de 60 MB."})
-
-    # 1. Cloudinary (subida directa completa de hasta 60 MB sin pasar por Vercel)
-    cld_cloud = (os.environ.get('CLOUDINARY_CLOUD_NAME') or '').strip()
-    cld_key = (os.environ.get('CLOUDINARY_API_KEY') or '').strip()
-    cld_secret = (os.environ.get('CLOUDINARY_API_SECRET') or '').strip()
-
-    if cld_cloud and cld_key and cld_secret:
-        timestamp = str(int(time.time()))
-        folder = 'logic_system_audios'
-        to_sign = f"folder={folder}&timestamp={timestamp}{cld_secret}"
-        signature = hashlib.sha1(to_sign.encode('utf-8')).hexdigest()
-        return jsonify({
-            "status": "success",
-            "mode": "cloudinary",
-            "upload_url": f"https://api.cloudinary.com/v1_1/{cld_cloud}/auto/upload",
-            "fields": {
-                "api_key": cld_key,
-                "timestamp": timestamp,
-                "folder": folder,
-                "signature": signature
+            fecha_nac: 'BETA 261412'
+        };
+
+        try {
+            const res = await this.postJson('/api/register', data);
+            if (res.status === 'success') {
+                const fotoParaSubir = this.pendingRegAvatarFile || document.getElementById('regFoto').files[0];
+                if (fotoParaSubir) {
+                    try { await this.uploadPhoto(fotoParaSubir, data.correo, Boolean(this.pendingRegAvatarFile)); }
+                    catch (e) { console.warn("Error subiendo foto:", e); }
+                }
+                document.getElementById('regBox').classList.add('hidden');
+                document.getElementById('welcomeBox').classList.remove('hidden');
+                document.getElementById('welcomeMsg').innerText = data.nombre;
+                this.tempAuth = { email: data.correo, pass: data.password };
+            } else {
+                alert("Error en registro: " + (res.message || "Intenta de nuevo"));
             }
-        })
+        } catch (e) {
+            alert("Error: " + (e.message || "Sin conexión con el servidor"));
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "CREAR CUENTA";
+        }
+    },
 
-    # 2. Almacenamiento compatible con S3 (Cloudflare R2 / AWS S3 / Supabase)
-    s3_endpoint = (os.environ.get('S3_ENDPOINT') or '').strip()
-    s3_bucket = (os.environ.get('S3_BUCKET') or '').strip()
-    s3_access = (os.environ.get('S3_ACCESS_KEY') or '').strip()
-    s3_secret = (os.environ.get('S3_SECRET_KEY') or '').strip()
-    s3_public = (os.environ.get('S3_PUBLIC_URL') or '').strip()
-    s3_region = (os.environ.get('S3_REGION') or 'auto').strip()
+    async uploadPhoto(file, correo = null, alreadyCropped = false) {
+        const optimizada = alreadyCropped ? file : await this.compressImage(file, 360, 0.88);
+        const formData = new FormData();
+        formData.append('foto', optimizada);
+        formData.append('correo', correo || this.currentUser.correo);
+        const res = await fetch('/api/upload_photo', { method: 'POST', body: formData }).then(r => r.json());
+        if (res.status === 'success' && this.currentUser) {
+            this.currentUser.foto = res.foto;
+            this.saveSessionState(true);
+            const path = this.photoUrl(res.foto, true);
+            document.getElementById('topIcon').src = path;
+            document.getElementById('setFoto').src = path;
+            const editPrev = document.getElementById('editFotoPreview');
+            if (editPrev) editPrev.src = path;
+        }
+        return res;
+    },
 
-    if s3_endpoint and s3_bucket and s3_access and s3_secret and s3_public:
-        ext = os.path.splitext(filename)[1].lower() or '.mp3'
-        obj_key = f"audios/{int(time.time() * 1000)}_{correo.replace('@', '_')}{ext}"
-        put_url = generate_s3_presigned_put(
-            s3_endpoint, s3_region, s3_bucket, s3_access, s3_secret, obj_key, mime_type
-        )
-        return jsonify({
-            "status": "success",
-            "mode": "s3_put",
-            "upload_url": put_url,
-            "public_url": f"{s3_public.rstrip('/')}/{obj_key}",
-            "content_type": mime_type
-        })
+    /* --- INICIO DE SESIÓN Y SINCRONIZACIÓN --- */
+    async login(isFromReg = false) {
+        const email = isFromReg ? this.tempAuth.email : document.getElementById('email').value.trim().toLowerCase();
+        const password = isFromReg ? this.tempAuth.pass : document.getElementById('pass').value;
+        const res = await fetch('/api/login', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ email, password })
+        }).then(r => r.json());
 
-    # 3. Modo servidor local / VPS (sin límite de 4.5 MB de Vercel)
-    if not IS_VERCEL:
-        return jsonify({"status": "success", "mode": "direct_server"})
+        if (res.status === 'success') {
+            this.showSessionNotice("");
+            this.currentUser = {
+                nombre: res.nombre,
+                tipo: res.rango.toLowerCase(),
+                foto: res.foto,
+                correo: res.correo,
+                user_unico: res.user_unico || '',
+                cumpleanos: res.cumpleanos || ''
+            };
+            this.activeUserTab = 'version';
+            this.lastActivityWrite = Date.now();
+            this.saveSessionState(true);
+            await this.sync(false);
+        } else {
+            alert("Error de acceso");
+        }
+    },
 
-    return jsonify({
-        "status": "error",
-        "message": (
-            "Vercel bloquea archivos mayores a 4.5 MB en su servidor. "
-            "Para subir audios completos de hasta 60 MB, agrega en Vercel "
-            "(Settings -> Environment Variables): CLOUDINARY_CLOUD_NAME, "
-            "CLOUDINARY_API_KEY y CLOUDINARY_API_SECRET."
-        )
-    })
+    async sendPing(isInit = false) {
+        if (!this.currentUser) return;
+        try {
+            await fetch('/api/ping', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ correo: this.currentUser.correo, init: isInit })
+            });
+        } catch (e) {}
+    },
 
+    async startHeartbeat() {
+        if (this.pingTimer) clearInterval(this.pingTimer);
+        await this.sendPing(true);
+        this.pingTimer = setInterval(() => this.sendPing(false), 60000);
+    },
 
-@app.route('/api/user_audios/save_cloud', methods=['POST'])
-def save_cloud_audio():
-    data = request.get_json(silent=True) or {}
-    correo = (data.get('correo') or '').strip().lower()
-    audio_url = (data.get('audio_url') or '').strip()
+    formatBirthday(dateStr) {
+        if (!dateStr) return 'Sin asignar';
+        const parts = dateStr.split('-');
+        if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+        return dateStr;
+    },
 
-    if not correo or not audio_url:
-        return jsonify({"status": "error", "message": "Falta el enlace del audio subido"})
+    updateProfileUI() {
+        if (!this.currentUser) return;
+        const path = this.photoUrl(this.currentUser.foto);
+        document.getElementById('topIcon').src = path;
+        document.getElementById('setFoto').src = path;
+        document.getElementById('setNombre').innerText = this.currentUser.nombre;
+        document.getElementById('setApodo').innerText = this.currentUser.user_unico ? `@${this.currentUser.user_unico}` : '@usuario';
+        document.getElementById('setCumple').innerText = `Cumpleaños: ${this.formatBirthday(this.currentUser.cumpleanos)}`;
+        document.getElementById('setUserRank').innerText = this.currentUser.tipo.toUpperCase();
+    },
 
-    raw_folder = str(data.get('folder_id') or '').strip()
-    folder_id = int(raw_folder) if raw_folder.isdigit() else None
-    orig_name = (data.get('filename') or 'audio.mp3').strip()
-    titulo = (data.get('titulo') or '').strip() or os.path.splitext(orig_name)[0]
-    artista = (data.get('artista') or '').strip()
-    album = (data.get('album') or '').strip()
-    genero = (data.get('genero') or '').strip()
-    anio = (data.get('anio') or '').strip()
-    comentarios = (data.get('comentarios') or '').strip()
-    portada = (data.get('portada') or '').strip()
-    mime = (data.get('mime_type') or 'audio/mpeg').strip()
-    fecha_str = time.strftime("%d/%m/%Y %H:%M")
+    async sync(isRefreshRestore = false) {
+        document.getElementById('topIcon').classList.remove('hidden');
+        this.updateProfileUI();
+        document.getElementById('authView').classList.add('hidden');
+        this.startInactivityWatcher();
+        await this.startHeartbeat();
+        if (this.currentUser.tipo === 'admin') {
+            this.view('admin');
+            this.loadCode();
+        } else {
+            this.view('userPanel');
+            this.userTab(isRefreshRestore ? (this.activeUserTab || 'version') : 'version');
+        }
+    },
 
-    def _ins(conn):
-        cur = conn.cursor()
-        ensure_audio_tables(cur)
-        cur.execute(
-            """INSERT INTO user_audios
-               (correo, folder_id, titulo, artista, album, genero, anio, comentarios,
-                portada, audio_src, filename, mime_type, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (correo, folder_id, titulo, artista, album, genero, anio, comentarios,
-             portada, audio_url, orig_name, mime, fecha_str)
-        )
+    view(v) {
+        if (v !== 'settings' && v !== 'back') {
+            ['authView', 'adminView', 'userPanelView'].forEach(id => document.getElementById(id).classList.add('hidden'));
+        }
+        if (v === 'settings') {
+            this.closeEditProfile();
+            this.updateProfileUI();
+            document.getElementById('settingsView').classList.remove('hidden');
+        } else if (v === 'admin') {
+            document.getElementById('adminView').classList.remove('hidden');
+            this.lastView = 'adminView';
+            this.saveSessionState(false);
+        } else if (v === 'userPanel') {
+            document.getElementById('userPanelView').classList.remove('hidden');
+            this.lastView = 'userPanelView';
+            this.saveSessionState(false);
+        } else if (v === 'back') {
+            this.closeEditProfile();
+            document.getElementById('settingsView').classList.add('hidden');
+            document.getElementById(this.lastView).classList.remove('hidden');
+        }
+    },
 
-    try:
-        run_db(_ins)
-        return jsonify({"status": "success"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
+    openEditProfile() {
+        if (!this.currentUser) return;
+        this.pendingAvatarFile = null;
+        this.editRawDataUrl = this.photoUrl(this.currentUser.foto);
+        document.getElementById('editFotoInput').value = '';
+        document.getElementById('editFotoPreview').src = this.editRawDataUrl;
+        document.getElementById('editNombre').value = this.currentUser.nombre || '';
+        document.getElementById('editApodo').value = this.currentUser.user_unico || '';
+        document.getElementById('editCumple').value = this.currentUser.cumpleanos || '';
 
+        document.getElementById('settingsMainView').classList.add('hidden');
+        document.getElementById('settingsEditView').classList.remove('hidden');
+    },
 
-@app.route('/api/user_audios/upload_direct', methods=['POST'])
-def upload_user_audio_direct():
-    audio_file = request.files.get('audio')
-    correo = (request.form.get('correo') or '').strip().lower()
+    closeEditProfile() {
+        this.pendingAvatarFile = null;
+        document.getElementById('settingsEditView').classList.add('hidden');
+        document.getElementById('settingsMainView').classList.remove('hidden');
+    },
 
-    if not audio_file or not correo:
-        return jsonify({"status": "error", "message": "Selecciona un archivo de audio"})
+    async saveProfile() {
+        if (!this.currentUser) return;
+        const nombre = document.getElementById('editNombre').value.trim();
+        const apodo = document.getElementById('editApodo').value.trim().replace(/^@+/, '');
+        const cumpleanos = document.getElementById('editCumple').value;
 
-    raw_bytes = audio_file.read()
-    if len(raw_bytes) > MAX_AUDIO_BYTES:
-        return jsonify({"status": "error", "message": "El audio supera el límite máximo de 60 MB."})
+        if (!nombre) return alert("Por favor escribe tu nombre.");
+        if (apodo.length < 3) return alert("El apodo debe tener al menos 3 caracteres.");
 
-    raw_folder = (request.form.get('folder_id') or '').strip()
-    folder_id = int(raw_folder) if raw_folder.isdigit() else None
-    orig_name = audio_file.filename or 'audio.mp3'
-    titulo = (request.form.get('titulo') or '').strip() or os.path.splitext(orig_name)[0]
-    artista = (request.form.get('artista') or '').strip()
-    album = (request.form.get('album') or '').strip()
-    genero = (request.form.get('genero') or '').strip()
-    anio = (request.form.get('anio') or '').strip()
-    comentarios = (request.form.get('comentarios') or '').strip()
-    portada = (request.form.get('portada') or '').strip()
-    mime = audio_file.mimetype or 'audio/mpeg'
-    ext = os.path.splitext(orig_name)[1].lower() or '.mp3'
+        const btn = document.getElementById('btnSaveProfile');
+        btn.disabled = true;
+        btn.innerText = "GUARDANDO...";
 
-    try:
-        safe_name = f"aud_{int(time.time() * 1000)}_{correo.replace('@', '_')}{ext}"
-        ruta = os.path.join(app.config['UPLOAD_FOLDER'], safe_name)
-        with open(ruta, 'wb') as f:
-            f.write(raw_bytes)
+        try {
+            const res = await this.postJson('/api/update_profile', {
+                correo: this.currentUser.correo,
+                nombre,
+                user_unico: apodo,
+                cumpleanos
+            });
 
-        fecha_str = time.strftime("%d/%m/%Y %H:%M")
+            if (res.status !== 'success') {
+                alert("Error: " + (res.message || "No se pudo actualizar el perfil"));
+                return;
+            }
 
-        def _ins(conn):
-            cur = conn.cursor()
-            ensure_audio_tables(cur)
-            cur.execute(
-                """INSERT INTO user_audios
-                   (correo, folder_id, titulo, artista, album, genero, anio, comentarios,
-                    portada, audio_src, filename, mime_type, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (correo, folder_id, titulo, artista, album, genero, anio, comentarios,
-                 portada, safe_name, orig_name, mime, fecha_str)
-            )
+            this.currentUser.nombre = res.user.nombre;
+            this.currentUser.user_unico = res.user.user_unico;
+            this.currentUser.cumpleanos = res.user.cumpleanos || '';
 
-        run_db(_ins)
-        return jsonify({"status": "success"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
+            if (this.pendingAvatarFile) {
+                const up = await this.uploadPhoto(this.pendingAvatarFile, this.currentUser.correo, true);
+                if (up.status !== 'success') {
+                    alert("Datos guardados, pero hubo un error con la foto: " + (up.message || ""));
+                }
+            }
 
+            this.saveSessionState(true);
+            this.updateProfileUI();
+            this.closeEditProfile();
 
-@app.route('/api/user_audios/update', methods=['POST'])
-def update_user_audio():
-    data = request.get_json(silent=True) or {}
-    audio_id = data.get('id')
-    correo = (data.get('correo') or '').strip().lower()
+            if (this.currentUser.tipo === 'admin' && document.getElementById('fileSel')?.value === 'users') {
+                await this.loadUsers(true);
+            }
 
-    if not audio_id or not correo:
-        return jsonify({"status": "error", "message": "Datos incompletos"})
+            alert("Perfil actualizado correctamente");
+        } catch (e) {
+            alert("Error: " + (e.message || "Sin conexión con el servidor"));
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "GUARDAR CAMBIOS";
+        }
+    },
 
-    raw_folder = str(data.get('folder_id') or '').strip()
-    folder_id = int(raw_folder) if raw_folder.isdigit() else None
-    titulo = (data.get('titulo') or '').strip() or 'Sin título'
-    artista = (data.get('artista') or '').strip()
-    album = (data.get('album') or '').strip()
-    genero = (data.get('genero') or '').strip()
-    anio = (data.get('anio') or '').strip()
-    comentarios = (data.get('comentarios') or '').strip()
-    portada = (data.get('portada') or '').strip()
+    /* --- NAVEGACIÓN DEL PANEL DE USUARIO --- */
+    userTab(tab) {
+        const tabs = {
+            version: { btn: 'navVersion', sec: 'userSecVersion' },
+            notes: { btn: 'navNotes', sec: 'userSecNotes' },
+            images: { btn: 'navImages', sec: 'userSecImages' },
+            audio: { btn: 'navAudio', sec: 'userSecAudio' }
+        };
+        if (!tabs[tab]) tab = 'version';
+        this.activeUserTab = tab;
+        this.saveSessionState(false);
 
-    def _upd(conn):
-        cur = conn.cursor()
-        ensure_audio_tables(cur)
-        cur.execute(
-            """UPDATE user_audios
-               SET folder_id = ?, titulo = ?, artista = ?, album = ?, genero = ?,
-                   anio = ?, comentarios = ?, portada = ?
-               WHERE id = ? AND LOWER(correo) = LOWER(?)""",
-            (folder_id, titulo, artista, album, genero, anio, comentarios, portada, audio_id, correo)
-        )
+        Object.values(tabs).forEach(t => {
+            document.getElementById(t.btn).classList.remove('active');
+            document.getElementById(t.sec).classList.add('hidden');
+        });
+        document.getElementById(tabs[tab].btn).classList.add('active');
+        document.getElementById(tabs[tab].sec).classList.remove('hidden');
+        if (tab === 'notes') this.renderNotes();
+        if (tab === 'images') this.loadUserImages();
+        if (tab === 'audio') this.loadAudioWorkspace();
+    },
 
-    try:
-        run_db(_upd)
-        return jsonify({"status": "success"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
+    /* --- GESTOR DE AUDIO COMPLETO (HASTA 60 MB SIN FRAGMENTOS) --- */
+    async loadAudioWorkspace() {
+        if (!this.currentUser) return;
+        await Promise.all([this.loadAudioFolders(), this.loadUserAudios()]);
+        this.renderAudioFolders();
+        this.renderUserAudios();
+    },
 
+    async loadAudioFolders() {
+        try {
+            const res = await this.postJson('/api/audio_folders/list', { correo: this.currentUser.correo });
+            if (res.status === 'success') {
+                this.audioFoldersCache = res.folders || [];
+            }
+        } catch (e) {}
+    },
 
-@app.route('/api/user_audios/delete', methods=['POST'])
-def delete_user_audio():
-    data = request.get_json(silent=True) or {}
-    audio_id = data.get('id')
-    correo = (data.get('correo') or '').strip().lower()
+    async loadUserAudios() {
+        const container = document.getElementById('audiosListContainer');
+        if (container && this.userAudiosCache.length === 0) {
+            container.innerHTML = '<p class="images-empty-msg">Cargando biblioteca de audio...</p>';
+        }
+        try {
+            const res = await this.postJson('/api/user_audios/list', { correo: this.currentUser.correo });
+            if (res.status === 'success') {
+                this.userAudiosCache = res.audios || [];
+            }
+        } catch (e) {}
+    },
 
-    if not audio_id or not correo:
-        return jsonify({"status": "error", "message": "Datos incompletos"})
+    renderAudioFolders() {
+        const bar = document.getElementById('audioFoldersBar');
+        if (!bar) return;
 
-    def _del(conn):
-        cur = conn.cursor()
-        ensure_audio_tables(cur)
-        cur.execute(
-            "SELECT audio_src FROM user_audios WHERE id = ? AND LOWER(correo) = LOWER(?)",
-            (audio_id, correo)
-        )
-        row = cur.fetchone()
-        if row and row[0] and not str(row[0]).startswith(('http://', 'https://', 'data:')):
-            ruta = os.path.join(app.config['UPLOAD_FOLDER'], row[0])
-            if os.path.exists(ruta):
-                try:
-                    os.remove(ruta)
-                except Exception:
-                    pass
-        cur.execute(
-            "DELETE FROM user_audios WHERE id = ? AND LOWER(correo) = LOWER(?)",
-            (audio_id, correo)
-        )
+        const allActive = this.selectedFolderFilter === 'all' ? 'active' : '';
+        const noneActive = this.selectedFolderFilter === 'none' ? 'active' : '';
 
-    try:
-        run_db(_del)
-        return jsonify({"status": "success"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
+        let html = `
+            <div class="folder-chip ${allActive}" style="border-color:${allActive ? '#b388ff' : '#333'};" onclick="app.selectAudioFolder('all')">
+                <span class="folder-dot" style="background:#b388ff;"></span>
+                <span>TODAS (${this.userAudiosCache.length})</span>
+            </div>
+            <div class="folder-chip ${noneActive}" style="border-color:${noneActive ? '#888' : '#333'};" onclick="app.selectAudioFolder('none')">
+                <span class="folder-dot" style="background:#666;"></span>
+                <span>SIN CARPETA</span>
+            </div>
+        `;
 
+        html += this.audioFoldersCache.map(f => {
+            const isSel = String(this.selectedFolderFilter) === String(f.id);
+            const color = this.escapeHtml(f.color || '#b388ff');
+            const count = this.userAudiosCache.filter(a => String(a.folder_id) === String(f.id)).length;
+            return `
+                <div class="folder-chip ${isSel ? 'active' : ''}" style="border-color:${color};" onclick="app.selectAudioFolder(${f.id})">
+                    <span class="folder-dot" style="background:${color}; box-shadow:0 0 6px ${color};"></span>
+                    <span>${this.escapeHtml(f.nombre)} (${count})</span>
+                    <button type="button" class="folder-mini-edit" title="Editar carpeta" onclick="event.stopPropagation(); app.openFolderModal(${f.id})">✎</button>
+                </div>
+            `;
+        }).join('');
 
-@app.route('/api/admin/users', methods=['GET', 'POST'])
-def admin_users():
-    data = request.get_json(silent=True) or {}
-    viewer_correo = (data.get('correo') or '').strip().lower()
+        bar.innerHTML = html;
+    },
 
-    def _list(conn):
-        cur = conn.cursor()
-        if viewer_correo:
-            touch_presence(cur, viewer_correo, is_init=False)
-        cur.execute(
-            """SELECT id, nombre, correo, foto, rango, fecha_nac, user_unico, cumpleanos,
-                      last_seen, session_start, active_minutes
-               FROM usuarios ORDER BY id ASC"""
-        )
-        return fetch_all_dicts(cur)
+    selectAudioFolder(filterVal) {
+        this.selectedFolderFilter = filterVal;
+        this.renderAudioFolders();
+        this.renderUserAudios();
+    },
 
-    try:
-        users = run_db(_list)
-        return jsonify({
-            "status": "success",
-            "users": users,
-            "server_now": int(time.time()),
-            "db_mode": "TURSO CLOUD" if USE_TURSO else "SQLITE LOCAL"
-        })
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
+    openFolderModal(folderId = null) {
+        const modal = document.getElementById('folderModal');
+        const titleEl = document.getElementById('folderModalTitle');
+        const idInput = document.getElementById('editFolderId');
+        const nameInput = document.getElementById('folderNameInput');
+        const delBtn = document.getElementById('btnDeleteFolder');
 
+        if (folderId) {
+            const folder = this.audioFoldersCache.find(f => String(f.id) === String(folderId));
+            if (!folder) return;
+            titleEl.innerText = "EDITAR CARPETA";
+            idInput.value = folder.id;
+            nameInput.value = folder.nombre;
+            this.pickFolderColor(folder.color || '#b388ff');
+            delBtn.classList.remove('hidden');
+        } else {
+            titleEl.innerText = "NUEVA CARPETA DE AUDIO";
+            idInput.value = '';
+            nameInput.value = '';
+            this.pickFolderColor('#b388ff');
+            delBtn.classList.add('hidden');
+        }
+        modal.classList.remove('hidden');
+    },
 
-@app.route('/api/admin/toggle_rank', methods=['POST'])
-def admin_toggle_rank():
-    data = request.json
-    user_id = data.get('id')
-    nuevo_rango = data.get('rango')
+    closeFolderModal() {
+        document.getElementById('folderModal')?.classList.add('hidden');
+    },
 
-    if nuevo_rango not in ('Admin', 'User'):
-        return jsonify({"status": "error", "message": "Rango inválido"})
+    pickFolderColor(colorHex) {
+        this.selectedFolderColor = colorHex;
+        const customInput = document.getElementById('folderColorCustom');
+        if (customInput && /^#[0-9a-fA-F]{6}$/.test(colorHex)) {
+            customInput.value = colorHex;
+        }
+        document.querySelectorAll('#folderColorSwatches .color-swatch').forEach(btn => {
+            btn.classList.toggle('selected', btn.getAttribute('data-color')?.toLowerCase() === colorHex.toLowerCase());
+        });
+    },
 
-    def _toggle(conn):
-        cur = conn.cursor()
-        cur.execute("SELECT correo FROM usuarios WHERE id = ?", (user_id,))
-        row = cur.fetchone()
-        if not row:
-            return "Usuario no encontrado"
-        if row[0] == "avion18040@gmail.com":
-            return "No se puede modificar el administrador principal"
-        cur.execute("UPDATE usuarios SET rango = ? WHERE id = ?", (nuevo_rango, user_id))
-        return None
+    async saveFolder() {
+        const folderId = document.getElementById('editFolderId').value;
+        const nombre = document.getElementById('folderNameInput').value.trim();
+        if (!nombre) return alert("Escribe un nombre para la carpeta.");
 
-    try:
-        err_msg = run_db(_toggle)
-        if err_msg:
-            return jsonify({"status": "error", "message": err_msg})
-        return jsonify({"status": "success"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
+        const endpoint = folderId ? '/api/audio_folders/update' : '/api/audio_folders/create';
+        try {
+            const res = await this.postJson(endpoint, {
+                id: folderId || undefined,
+                correo: this.currentUser.correo,
+                nombre,
+                color: this.selectedFolderColor
+            });
 
+            if (res.status === 'success') {
+                this.closeFolderModal();
+                await this.loadAudioWorkspace();
+            } else {
+                alert("Error: " + (res.message || "No se pudo guardar la carpeta"));
+            }
+        } catch (e) {
+            alert("Error: " + (e.message || "Sin conexión con el servidor"));
+        }
+    },
 
-@app.route('/api/admin/delete_user', methods=['POST'])
-def admin_delete_user():
-    user_id = request.json.get('id')
+    async deleteFolder() {
+        const folderId = document.getElementById('editFolderId').value;
+        if (!folderId) return;
+        if (!confirm("¿Eliminar esta carpeta? Los audios que tenía pasarán a 'Sin carpeta'.")) return;
 
-    def _delete(conn):
-        cur = conn.cursor()
-        cur.execute("SELECT correo FROM usuarios WHERE id = ?", (user_id,))
-        row = cur.fetchone()
-        if not row:
-            return "Usuario no encontrado"
-        if row[0] == "avion18040@gmail.com":
-            return "No se puede eliminar al administrador principal"
-        cur.execute("DELETE FROM usuarios WHERE id = ?", (user_id,))
-        return None
+        try {
+            const res = await this.postJson('/api/audio_folders/delete', {
+                id: folderId,
+                correo: this.currentUser.correo
+            });
 
-    try:
-        err_msg = run_db(_delete)
-        if err_msg:
-            return jsonify({"status": "error", "message": err_msg})
-        return jsonify({"status": "success"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
+            if (res.status === 'success') {
+                if (String(this.selectedFolderFilter) === String(folderId)) {
+                    this.selectedFolderFilter = 'all';
+                }
+                this.closeFolderModal();
+                await this.loadAudioWorkspace();
+            } else {
+                alert("Error: " + (res.message || "No se pudo eliminar"));
+            }
+        } catch (e) {
+            alert("Error: " + (e.message || "Sin conexión con el servidor"));
+        }
+    },
 
+    populateFolderSelect(selectedId = '') {
+        const sel = document.getElementById('audioFolderSelect');
+        if (!sel) return;
+        let opts = `<option value="">Sin carpeta</option>`;
+        opts += this.audioFoldersCache.map(f => {
+            const selAttr = String(f.id) === String(selectedId) ? 'selected' : '';
+            return `<option value="${f.id}" ${selAttr}>${this.escapeHtml(f.nombre)}</option>`;
+        }).join('');
+        sel.innerHTML = opts;
+    },
 
-@app.route('/api/admin/load_file', methods=['POST'])
-def load_file():
-    filename = request.json.get('file')
-    try:
-        return jsonify({"status": "success", "content": read_project_file(filename)})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
+    openAudioUploadModal() {
+        document.getElementById('audioModalTitle').innerText = "SUBIR AUDIO (MÁX. 60 MB)";
+        document.getElementById('btnSaveAudioModal').innerText = "SUBIR Y GUARDAR";
+        document.getElementById('editAudioId').value = '';
+        document.getElementById('audioFileSelectGroup').classList.remove('hidden');
+        document.getElementById('audioFileInput').value = '';
+        document.getElementById('audioCoverInput').value = '';
+        this.currentAudioCoverData = '';
+        document.getElementById('audioCoverPreview').src = '/uploads/default.png';
 
+        ['audioTagTitulo', 'audioTagArtista', 'audioTagAlbum', 'audioTagGenero', 'audioTagAnio', 'audioTagComentarios'].forEach(id => {
+            document.getElementById(id).value = '';
+        });
 
-@app.route('/api/admin/save_file', methods=['POST'])
-def save_file():
-    data = request.json
-    file_key = data['file']
-    content = data['content']
-    repo_path, orig_path = get_file_map()[file_key]
+        const defaultFolder = (this.selectedFolderFilter !== 'all' && this.selectedFolderFilter !== 'none')
+            ? this.selectedFolderFilter : '';
+        this.populateFolderSelect(defaultFolder);
+        document.getElementById('audioModal').classList.remove('hidden');
+    },
 
-    try:
-        if IS_VERCEL:
-            with open(os.path.join(LIVE_CODE_DIR, f"{file_key}.txt"), 'w', encoding='utf-8') as f:
-                f.write(content)
+    openEditAudioModal(audioId) {
+        const item = this.userAudiosCache.find(a => String(a.id) === String(audioId));
+        if (!item) return;
 
-            gh_token = os.environ.get('GITHUB_TOKEN')
-            if gh_token:
-                push_to_github(repo_path, content, gh_token)
-                return jsonify({"status": "success", "message": "Kernel Actualizado y sincronizado con GitHub"})
+        document.getElementById('audioModalTitle').innerText = "EDITAR ETIQUETAS Y PORTADA";
+        document.getElementById('btnSaveAudioModal').innerText = "GUARDAR CAMBIOS";
+        document.getElementById('editAudioId').value = item.id;
+        document.getElementById('audioFileSelectGroup').classList.add('hidden');
+        document.getElementById('audioCoverInput').value = '';
 
-            return jsonify({"status": "success", "message": "Kernel Actualizado en vivo (recarga para ver cambios)"})
-        else:
-            with open(orig_path, 'w', encoding='utf-8') as f:
-                f.write(content)
-            return jsonify({"status": "success", "message": "Kernel Actualizado"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
+        this.currentAudioCoverData = item.portada || '';
+        document.getElementById('audioCoverPreview').src = item.portada ? this.photoUrl(item.portada) : '/uploads/default.png';
 
+        this.populateFolderSelect(item.folder_id || '');
+        document.getElementById('audioTagTitulo').value = item.titulo || '';
+        document.getElementById('audioTagArtista').value = item.artista || '';
+        document.getElementById('audioTagAlbum').value = item.album || '';
+        document.getElementById('audioTagGenero').value = item.genero || '';
+        document.getElementById('audioTagAnio').value = item.anio || '';
+        document.getElementById('audioTagComentarios').value = item.comentarios || '';
 
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=True)
+        document.getElementById('audioModal').classList.remove('hidden');
+    },
+
+    closeAudioModal() {
+        document.getElementById('audioModal')?.classList.add('hidden');
+    },
+
+    async handleAudioCoverSelect(file) {
+        if (!file) return;
+        const compressed = await this.compressImage(file, 360, 0.85);
+        const dataUrl = await this.blobToDataUrl(compressed);
+        if (dataUrl) {
+            this.currentAudioCoverData = dataUrl;
+            document.getElementById('audioCoverPreview').src = dataUrl;
+        }
+    },
+
+    clearAudioCover() {
+        this.currentAudioCoverData = '';
+        document.getElementById('audioCoverPreview').src = '/uploads/default.png';
+        const inp = document.getElementById('audioCoverInput');
+        if (inp) inp.value = '';
+    },
+
+    async handleAudioFilePicked(file) {
+        if (!file) return;
+        if (file.size > MAX_AUDIO_BYTES) {
+            const mb = (file.size / (1024 * 1024)).toFixed(1);
+            alert(`El archivo pesa ${mb} MB y supera el límite máximo permitido de 60 MB.`);
+            document.getElementById('audioFileInput').value = '';
+            return;
+        }
+
+        const baseTitle = file.name.replace(/\.[^/.]+$/, '');
+        if (!document.getElementById('audioTagTitulo').value.trim()) {
+            document.getElementById('audioTagTitulo').value = baseTitle;
+        }
+
+        try {
+            const meta = await this.extractEmbeddedAudioMetadata(file);
+            if (meta.titulo) document.getElementById('audioTagTitulo').value = meta.titulo;
+            if (meta.artista) document.getElementById('audioTagArtista').value = meta.artista;
+            if (meta.album) document.getElementById('audioTagAlbum').value = meta.album;
+            if (meta.genero) document.getElementById('audioTagGenero').value = meta.genero;
+            if (meta.anio) document.getElementById('audioTagAnio').value = meta.anio;
+            if (meta.comentarios) document.getElementById('audioTagComentarios').value = meta.comentarios;
+            if (meta.coverBlob) {
+                const compressed = await this.compressImage(meta.coverBlob, 360, 0.85);
+                const dataUrl = await this.blobToDataUrl(compressed);
+                if (dataUrl) {
+                    this.currentAudioCoverData = dataUrl;
+                    document.getElementById('audioCoverPreview').src = dataUrl;
+                }
+            }
+        } catch (e) {
+            console.warn("Aviso leyendo etiquetas embebidas:", e);
+        }
+    },
+
+    async extractEmbeddedAudioMetadata(file) {
+        const meta = { titulo: '', artista: '', album: '', genero: '', anio: '', comentarios: '', coverBlob: null };
+        const sliceSize = Math.min(file.size, 2.5 * 1024 * 1024);
+        const buf = await file.slice(0, sliceSize).arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        const view = new DataView(buf);
+
+        // 1. ID3v2 (MP3)
+        if (bytes.length > 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+            const verMajor = bytes[3];
+            const tagSize = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
+            const limit = Math.min(bytes.length, tagSize + 10);
+            let pos = 10;
+
+            const decodeText = (enc, arr) => {
+                if (!arr || arr.length === 0) return '';
+                try {
+                    if (enc === 1 || enc === 2) {
+                        const decoder = new TextDecoder(enc === 1 ? 'utf-16' : 'utf-16be');
+                        return decoder.decode(arr).replace(/\0/g, '').trim();
+                    }
+                    const decoder = new TextDecoder(enc === 3 ? 'utf-8' : 'iso-8859-1');
+                    return decoder.decode(arr).replace(/\0/g, '').trim();
+                } catch (e) {
+                    return '';
+                }
+            };
+
+            while (pos + 10 <= limit) {
+                const frameId = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
+                if (!/^[A-Z0-9]{4}$/.test(frameId)) break;
+
+                let frameSize = 0;
+                if (verMajor === 4) {
+                    frameSize = ((bytes[pos + 4] & 0x7f) << 21) | ((bytes[pos + 5] & 0x7f) << 14) | ((bytes[pos + 6] & 0x7f) << 7) | (bytes[pos + 7] & 0x7f);
+                } else {
+                    frameSize = view.getUint32(pos + 4, false);
+                }
+                if (frameSize <= 0 || pos + 10 + frameSize > limit) break;
+
+                const dataStart = pos + 10;
+                const frameBytes = bytes.slice(dataStart, dataStart + frameSize);
+
+                if (frameId === 'TIT2') meta.titulo = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if (frameId === 'TPE1') meta.artista = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if (frameId === 'TALB') meta.album = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if (frameId === 'TCON') meta.genero = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if (frameId === 'TYER' || frameId === 'TDRC') meta.anio = decodeText(frameBytes[0], frameBytes.slice(1)).slice(0, 4);
+                else if (frameId === 'APIC' && !meta.coverBlob && frameBytes.length > 10) {
+                    const enc = frameBytes[0];
+                    let i = 1;
+                    let mime = '';
+                    while (i < frameBytes.length && frameBytes[i] !== 0) {
+                        mime += String.fromCharCode(frameBytes[i++]);
+                    }
+                    i += 2;
+                    if (enc === 1 || enc === 2) {
+                        while (i + 1 < frameBytes.length && !(frameBytes[i] === 0 && frameBytes[i + 1] === 0)) i += 2;
+                        i += 2;
+                    } else {
+                        while (i < frameBytes.length && frameBytes[i] !== 0) i++;
+                        i += 1;
+                    }
+                    if (i < frameBytes.length) {
+                        meta.coverBlob = new Blob([frameBytes.slice(i)], { type: mime || 'image/jpeg' });
+                    }
+                }
+                pos += 10 + frameSize;
+            }
+        }
+
+        // 2. FLAC (fLaC)
+        if (bytes.length > 8 && bytes[0] === 0x66 && bytes[1] === 0x4C && bytes[2] === 0x61 && bytes[3] === 0x43) {
+            let pos = 4;
+            const utf8 = new TextDecoder('utf-8');
+            while (pos + 4 <= bytes.length) {
+                const header = bytes[pos];
+                const isLast = (header & 0x80) !== 0;
+                const blockType = header & 0x7f;
+                const len = (bytes[pos + 1] << 16) | (bytes[pos + 2] << 8) | bytes[pos + 3];
+                pos += 4;
+                if (pos + len > bytes.length) break;
+
+                if (blockType === 4) {
+                    let p = pos;
+                    const vendorLen = view.getUint32(p, true);
+                    p += 4 + vendorLen;
+                    if (p + 4 <= pos + len) {
+                        const count = view.getUint32(p, true);
+                        p += 4;
+                        for (let c = 0; c < count && p + 4 <= pos + len; c++) {
+                            const cLen = view.getUint32(p, true);
+                            p += 4;
+                            if (p + cLen > pos + len) break;
+                            const entry = utf8.decode(bytes.slice(p, p + cLen));
+                            p += cLen;
+                            const eq = entry.indexOf('=');
+                            if (eq > 0) {
+                                const k = entry.slice(0, eq).toUpperCase();
+                                const v = entry.slice(eq + 1).trim();
+                                if (k === 'TITLE') meta.titulo = v;
+                                else if (k === 'ARTIST') meta.artista = v;
+                                else if (k === 'ALBUM') meta.album = v;
+                                else if (k === 'GENRE') meta.genero = v;
+                                else if (k === 'DATE' || k === 'YEAR') meta.anio = v.slice(0, 4);
+                                else if (k === 'COMMENT') meta.comentarios = v;
+                            }
+                        }
+                    }
+                } else if (blockType === 6 && !meta.coverBlob) {
+                    let p = pos + 4;
+                    const mimeLen = view.getUint32(p, false);
+                    p += 4;
+                    const mime = utf8.decode(bytes.slice(p, p + mimeLen));
+                    p += mimeLen;
+                    const descLen = view.getUint32(p, false);
+                    p += 4 + descLen + 16;
+                    if (p + 4 <= pos + len) {
+                        const picLen = view.getUint32(p, false);
+                        p += 4;
+                        if (p + picLen <= pos + len) {
+                            meta.coverBlob = new Blob([bytes.slice(p, p + picLen)], { type: mime || 'image/jpeg' });
+                        }
+                    }
+                }
+                pos += len;
+                if (isLast) break;
+            }
+        }
+
+        return meta;
+    },
+
+    async saveAudioModal() {
+        const audioId = document.getElementById('editAudioId').value;
+        const folderId = document.getElementById('audioFolderSelect').value;
+        const titulo = document.getElementById('audioTagTitulo').value.trim();
+        const artista = document.getElementById('audioTagArtista').value.trim();
+        const album = document.getElementById('audioTagAlbum').value.trim();
+        const genero = document.getElementById('audioTagGenero').value.trim();
+        const anio = document.getElementById('audioTagAnio').value.trim();
+        const comentarios = document.getElementById('audioTagComentarios').value.trim();
+
+        const btn = document.getElementById('btnSaveAudioModal');
+        btn.disabled = true;
+
+        try {
+            if (audioId) {
+                btn.innerText = "GUARDANDO...";
+                const res = await this.postJson('/api/user_audios/update', {
+                    id: audioId,
+                    correo: this.currentUser.correo,
+                    folder_id: folderId,
+                    titulo,
+                    artista,
+                    album,
+                    genero,
+                    anio,
+                    comentarios,
+                    portada: this.currentAudioCoverData
+                });
+
+                if (res.status === 'success') {
+                    this.closeAudioModal();
+                    await this.loadAudioWorkspace();
+                    if (this.currentPlayingAudio && String(this.currentPlayingAudio.id) === String(audioId)) {
+                        const updated = this.userAudiosCache.find(a => String(a.id) === String(audioId));
+                        if (updated) this.updateNowPlayingVisuals(updated);
+                    }
+                } else {
+                    alert("Error: " + (res.message || "No se pudo actualizar"));
+                }
+            } else {
+                const file = document.getElementById('audioFileInput').files[0];
+                if (!file) {
+                    alert("Selecciona un archivo de audio primero.");
+                    return;
+                }
+                if (file.size > MAX_AUDIO_BYTES) {
+                    const mb = (file.size / (1024 * 1024)).toFixed(1);
+                    alert(`El archivo pesa ${mb} MB y supera el límite máximo de 60 MB.`);
+                    return;
+                }
+
+                btn.innerText = "PREPARANDO SUBIDA...";
+                const prep = await this.postJson('/api/user_audios/prepare_upload', {
+                    correo: this.currentUser.correo,
+                    file_size: file.size,
+                    filename: file.name,
+                    mime_type: file.type || 'audio/mpeg'
+                });
+
+                if (prep.status !== 'success') {
+                    alert(prep.message || "No se pudo iniciar la subida");
+                    return;
+                }
+
+                if (prep.mode === 'cloudinary') {
+                    const fd = new FormData();
+                    Object.entries(prep.fields || {}).forEach(([k, v]) => fd.append(k, v));
+                    fd.append('file', file);
+
+                    const up = await this.uploadWithProgress(
+                        prep.upload_url,
+                        'POST',
+                        fd,
+                        {},
+                        (pct) => { btn.innerText = `SUBIENDO AUDIO (${pct}%)...`; }
+                    );
+                    const cldResp = JSON.parse(up.responseText);
+                    const audioUrl = cldResp.secure_url || cldResp.url;
+                    if (!audioUrl) throw new Error("Cloudinary no devolvió la URL del audio.");
+
+                    btn.innerText = "GUARDANDO ETIQUETAS...";
+                    const saveRes = await this.postJson('/api/user_audios/save_cloud', {
+                        correo: this.currentUser.correo,
+                        audio_url: audioUrl,
+                        folder_id: folderId,
+                        titulo,
+                        artista,
+                        album,
+                        genero,
+                        anio,
+                        comentarios,
+                        portada: this.currentAudioCoverData,
+                        filename: file.name,
+                        mime_type: file.type || 'audio/mpeg'
+                    });
+                    if (saveRes.status !== 'success') throw new Error(saveRes.message || "Error al guardar audio");
+                } else if (prep.mode === 's3_put') {
+                    await this.uploadWithProgress(
+                        prep.upload_url,
+                        'PUT',
+                        file,
+                        { 'Content-Type': prep.content_type || file.type || 'audio/mpeg' },
+                        (pct) => { btn.innerText = `SUBIENDO AUDIO (${pct}%)...`; }
+                    );
+
+                    btn.innerText = "GUARDANDO ETIQUETAS...";
+                    const saveRes = await this.postJson('/api/user_audios/save_cloud', {
+                        correo: this.currentUser.correo,
+                        audio_url: prep.public_url,
+                        folder_id: folderId,
+                        titulo,
+                        artista,
+                        album,
+                        genero,
+                        anio,
+                        comentarios,
+                        portada: this.currentAudioCoverData,
+                        filename: file.name,
+                        mime_type: file.type || 'audio/mpeg'
+                    });
+                    if (saveRes.status !== 'success') throw new Error(saveRes.message || "Error al guardar audio");
+                } else {
+                    const fd = new FormData();
+                    fd.append('audio', file);
+                    fd.append('correo', this.currentUser.correo);
+                    fd.append('folder_id', folderId);
+                    fd.append('titulo', titulo);
+                    fd.append('artista', artista);
+                    fd.append('album', album);
+                    fd.append('genero', genero);
+                    fd.append('anio', anio);
+                    fd.append('comentarios', comentarios);
+                    fd.append('portada', this.currentAudioCoverData);
+
+                    const up = await this.uploadWithProgress(
+                        '/api/user_audios/upload_direct',
+                        'POST',
+                        fd,
+                        {},
+                        (pct) => { btn.innerText = `SUBIENDO AUDIO (${pct}%)...`; }
+                    );
+                    const directRes = JSON.parse(up.responseText);
+                    if (directRes.status !== 'success') throw new Error(directRes.message || "Error al subir audio");
+                }
+
+                this.closeAudioModal();
+                await this.loadAudioWorkspace();
+            }
+        } catch (e) {
+            alert("Error al subir audio: " + (e.message || "Sin conexión con el servidor"));
+        } finally {
+            btn.disabled = false;
+            btn.innerText = audioId ? "GUARDAR CAMBIOS" : "SUBIR Y GUARDAR";
+        }
+    },
+
+    renderUserAudios() {
+        const container = document.getElementById('audiosListContainer');
+        const badge = document.getElementById('audioCountBadge');
+        if (!container) return;
+
+        let list = this.userAudiosCache;
+        if (this.selectedFolderFilter === 'none') {
+            list = list.filter(a => !a.folder_id);
+        } else if (this.selectedFolderFilter !== 'all') {
+            list = list.filter(a => String(a.folder_id) === String(this.selectedFolderFilter));
+        }
+
+        if (badge) badge.innerText = `${list.length} ${list.length === 1 ? 'pista' : 'pistas'}`;
+
+        if (list.length === 0) {
+            container.innerHTML = '<p class="images-empty-msg">No hay audios en esta carpeta. Presiona "+ SUBIR AUDIO" para añadir uno (máx. 60 MB).</p>';
+            return;
+        }
+
+        container.innerHTML = list.map(a => {
+            const folder = this.audioFoldersCache.find(f => String(f.id) === String(a.folder_id));
+            const borderColor = folder ? this.escapeHtml(folder.color || '#b388ff') : '#b388ff';
+            const folderBadge = folder
+                ? `<span class="audio-folder-pill" style="color:${borderColor}; border-color:${borderColor}; background:rgba(255,255,255,0.05);">${this.escapeHtml(folder.nombre)}</span>`
+                : '';
+
+            const coverHtml = a.portada
+                ? `<img src="${this.photoUrl(a.portada)}" class="audio-cover-img" alt="Portada">`
+                : `<div class="audio-cover-fallback" style="color:${borderColor};">♪</div>`;
+
+            const tagsParts = [
+                a.artista ? `Artista: ${this.escapeHtml(a.artista)}` : '',
+                a.album ? `Álbum: ${this.escapeHtml(a.album)}` : '',
+                a.genero ? `Género: ${this.escapeHtml(a.genero)}` : '',
+                a.anio ? `Año: ${this.escapeHtml(a.anio)}` : ''
+            ].filter(Boolean);
+
+            const tagsLine = tagsParts.length > 0 ? tagsParts.join(' • ') : 'Sin etiquetas adicionales';
+            const commentLine = a.comentarios ? `<div class="audio-comment-line">${this.escapeHtml(a.comentarios)}</div>` : '';
+
+            return `
+                <div class="audio-card" style="border-left-color:${borderColor};">
+                    <div class="audio-cover-wrap" style="border-color:${borderColor};" onclick="app.playUserAudio(${a.id})" title="Reproducir">
+                        ${coverHtml}
+                    </div>
+                    <div class="audio-meta-col">
+                        <div class="audio-title-row">
+                            <span class="audio-title-text">${this.escapeHtml(a.titulo || 'Sin título')}</span>
+                            ${folderBadge}
+                        </div>
+                        <div class="audio-tags-line">${tagsLine}</div>
+                        ${commentLine}
+                    </div>
+                    <div class="audio-actions-col">
+                        <button type="button" class="btn-aud btn-aud-play" onclick="app.playUserAudio(${a.id})">▶ REPRODUCIR</button>
+                        <button type="button" class="btn-aud btn-aud-dl" onclick="app.downloadUserAudio(${a.id})">DESCARGAR</button>
+                        <button type="button" class="btn-aud btn-aud-edit" onclick="app.openEditAudioModal(${a.id})">ETIQUETAS</button>
+                        <button type="button" class="btn-aud btn-aud-del" onclick="app.deleteUserAudio(${a.id})">ELIMINAR</button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    },
+
+    updateNowPlayingVisuals(item) {
+        document.getElementById('npCover').src = item.portada ? this.photoUrl(item.portada) : '/uploads/default.png';
+        document.getElementById('npTitle').innerText = item.titulo || 'Sin título';
+        const sub = [item.artista || 'Artista desconocido', item.album || ''].filter(Boolean).join(' • ');
+        document.getElementById('npSub').innerText = sub;
+    },
+
+    playUserAudio(audioId) {
+        const item = this.userAudiosCache.find(a => String(a.id) === String(audioId));
+        if (!item) return;
+
+        this.currentPlayingAudio = item;
+        const bar = document.getElementById('nowPlayingBar');
+        const player = document.getElementById('mainAudioPlayer');
+
+        this.updateNowPlayingVisuals(item);
+        bar.classList.remove('hidden');
+
+        player.src = this.photoUrl(item.audio_src);
+        player.play().catch(() => {});
+    },
+
+    downloadCurrentAudio() {
+        if (this.currentPlayingAudio) {
+            this.downloadUserAudio(this.currentPlayingAudio.id);
+        }
+    },
+
+    async downloadUserAudio(audioId) {
+        const item = this.userAudiosCache.find(a => String(a.id) === String(audioId));
+        if (!item) return;
+
+        const src = this.photoUrl(item.audio_src);
+        const extMatch = (item.filename || '').match(/\.[a-zA-Z0-9]+$/);
+        const ext = extMatch ? extMatch[0] : '.mp3';
+        const baseName = [item.artista, item.titulo].filter(Boolean).join(' - ') || 'audio';
+        const cleanFileName = `${baseName.replace(/[\\/:*?"<>|]/g, '_')}${ext}`;
+
+        try {
+            const resp = await fetch(src);
+            const blob = await resp.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = cleanFileName;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+        } catch (e) {
+            const a = document.createElement('a');
+            a.href = src;
+            a.download = cleanFileName;
+            a.target = '_blank';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        }
+    },
+
+    async deleteUserAudio(audioId) {
+        if (!confirm("¿Eliminar este audio permanentemente?")) return;
+        try {
+            const res = await this.postJson('/api/user_audios/delete', {
+                id: audioId,
+                correo: this.currentUser.correo
+            });
+
+            if (res.status === 'success') {
+                if (this.currentPlayingAudio && String(this.currentPlayingAudio.id) === String(audioId)) {
+                    const player = document.getElementById('mainAudioPlayer');
+                    if (player) { player.pause(); player.src = ''; }
+                    document.getElementById('nowPlayingBar')?.classList.add('hidden');
+                    this.currentPlayingAudio = null;
+                }
+                await this.loadAudioWorkspace();
+            } else {
+                alert("Error: " + (res.message || "No se pudo eliminar"));
+            }
+        } catch (e) {
+            alert("Error: " + (e.message || "Sin conexión con el servidor"));
+        }
+    },
+
+    /* --- IMÁGENES SUBIDAS --- */
+    async loadUserImages() {
+        const panel = document.getElementById('imagesGalleryPanel');
+        if (!panel || !this.currentUser) return;
+        panel.innerHTML = '<p class="images-empty-msg">Cargando imágenes...</p>';
+
+        try {
+            const res = await this.postJson('/api/user_images/list', { correo: this.currentUser.correo });
+
+            if (res.status !== 'success') {
+                panel.innerHTML = `<p class="images-empty-msg" style="color:#ff6b6b;">Error: ${this.escapeHtml(res.message || 'No se pudieron cargar')}</p>`;
+                return;
+            }
+
+            const images = res.images || [];
+            if (images.length === 0) {
+                panel.innerHTML = '<p class="images-empty-msg">Sube una imagen para poder verlo</p>';
+                return;
+            }
+
+            panel.innerHTML = `<div class="images-grid">${images.map(img => {
+                const src = this.photoUrl(img.imagen);
+                const titulo = img.titulo ? this.escapeHtml(img.titulo) : 'Imagen subida';
+                return `
+                    <div class="image-card">
+                        <img src="${src}" class="image-card-thumb" onclick="app.openLightbox('${img.id}')">
+                        <div class="image-card-body">
+                            <div class="image-card-title">${titulo}</div>
+                            <div class="image-card-footer">
+                                <span>${this.escapeHtml(img.created_at || '')}</span>
+                                <button class="btn-note-del" onclick="app.deleteUserImage(${img.id})">ELIMINAR</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('')}</div>`;
+            this._userImagesCache = images;
+        } catch (e) {
+            panel.innerHTML = '<p class="images-empty-msg">Sube una imagen para poder verlo</p>';
+        }
+    },
+
+    async uploadGalleryImage(file) {
+        if (!file || !this.currentUser) return;
+        const btn = document.getElementById('btnUploadGalleryImg');
+        const inputFile = document.getElementById('galleryImageInput');
+        const inputTitle = document.getElementById('galleryImageTitle');
+
+        btn.disabled = true;
+        btn.innerText = "SUBIENDO...";
+
+        try {
+            const optimizada = await this.compressImage(file, 720, 0.85);
+            const formData = new FormData();
+            formData.append('foto', optimizada);
+            formData.append('correo', this.currentUser.correo);
+            formData.append('titulo', (inputTitle?.value || '').trim());
+
+            const res = await fetch('/api/user_images/upload', {
+                method: 'POST',
+                body: formData
+            }).then(r => r.json());
+
+            if (res.status === 'success') {
+                if (inputTitle) inputTitle.value = '';
+                if (inputFile) inputFile.value = '';
+                await this.loadUserImages();
+            } else {
+                alert("Error al subir imagen: " + (res.message || "Intenta de nuevo"));
+            }
+        } catch (e) {
+            alert("Sin conexión al subir la imagen.");
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "SUBIR IMAGEN";
+        }
+    },
+
+    async deleteUserImage(id) {
+        if (!confirm("¿Eliminar esta imagen de tu galería?")) return;
+        try {
+            const res = await this.postJson('/api/user_images/delete', {
+                id,
+                correo: this.currentUser.correo
+            });
+
+            if (res.status === 'success') {
+                await this.loadUserImages();
+            } else {
+                alert("Error: " + (res.message || "No se pudo eliminar"));
+            }
+        } catch (e) {
+            alert("Error de conexión al eliminar imagen.");
+        }
+    },
+
+    openLightbox(id) {
+        const item = (this._userImagesCache || []).find(i => String(i.id) === String(id));
+        if (!item) return;
+        document.getElementById('lightboxImg').src = this.photoUrl(item.imagen);
+        document.getElementById('lightboxCaption').innerText = item.titulo || '';
+        document.getElementById('imageLightbox').classList.remove('hidden');
+    },
+
+    closeLightbox() {
+        document.getElementById('imageLightbox').classList.add('hidden');
+    },
+
+    /* --- NOTAS --- */
+    getNotesKey() {
+        return `logic_notes_${this.currentUser?.correo || 'guest'}`;
+    },
+
+    saveNote() {
+        const title = document.getElementById('noteTitle').value.trim();
+        const body = document.getElementById('noteBody').value.trim();
+        if (!title && !body) return alert("Escribe un título o contenido para la nota.");
+
+        const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]');
+        notes.unshift({
+            id: Date.now(),
+            title: title || 'Sin título',
+            body,
+            date: new Date().toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' })
+        });
+        localStorage.setItem(this.getNotesKey(), JSON.stringify(notes));
+        document.getElementById('noteTitle').value = '';
+        document.getElementById('noteBody').value = '';
+        this.renderNotes();
+    },
+
+    deleteNote(id) {
+        const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]').filter(n => n.id !== id);
+        localStorage.setItem(this.getNotesKey(), JSON.stringify(notes));
+        this.renderNotes();
+    },
+
+    escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    },
+
+    isUserOnline(u) {
+        if (this.currentUser && u.correo && u.correo.toLowerCase() === this.currentUser.correo.toLowerCase()) {
+            return true;
+        }
+        const seen = parseInt(u.last_seen, 10);
+        if (!seen) return false;
+        return (this.serverNow - seen) <= 600;
+    },
+
+    formatLastSeen(lastSeenStr) {
+        const seen = parseInt(lastSeenStr, 10);
+        if (!seen) return 'Nunca conectado';
+        const diff = Math.max(0, this.serverNow - seen);
+        if (diff < 60) return 'Hace unos segundos';
+        const mins = Math.floor(diff / 60);
+        if (mins < 60) return `Hace ${mins} min`;
+        const hours = Math.floor(mins / 60);
+        if (hours < 24) return `Hace ${hours} h ${mins % 60} min`;
+        const d = new Date(seen * 1000);
+        return d.toLocaleString('es-MX', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    },
+
+    renderNotes() {
+        const container = document.getElementById('notesList');
+        const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]');
+        if (notes.length === 0) {
+            container.innerHTML = '<p style="color:#777; font-family:monospace; grid-column:1/-1; text-align:center; padding:15px;">Aún no tienes notas guardadas.</p>';
+            return;
+        }
+        container.innerHTML = notes.map(n => `
+            <div class="note-card">
+                <div>
+                    <h4>${this.escapeHtml(n.title)}</h4>
+                    <p style="margin-top:8px;">${this.escapeHtml(n.body)}</p>
+                </div>
+                <div class="note-footer">
+                    <span>${n.date}</span>
+                    <button class="btn-note-del" onclick="app.deleteNote(${n.id})">ELIMINAR</button>
+                </div>
+            </div>
+        `).join('');
+    },
+
+    /* --- PANEL DE ADMINISTRACIÓN --- */
+    async loadCode() {
+        const file = document.getElementById('fileSel').value;
+        const editorBox = document.getElementById('codeEditorContainer');
+        const usersBox = document.getElementById('usersListContainer');
+
+        if (file === 'users') {
+            editorBox.classList.add('hidden');
+            usersBox.classList.remove('hidden');
+            await this.loadUsers();
+            if (this.usersRefreshTimer) clearInterval(this.usersRefreshTimer);
+            this.usersRefreshTimer = setInterval(() => {
+                if (document.getElementById('fileSel')?.value === 'users') {
+                    this.loadUsers(true);
+                }
+            }, 25000);
+            return;
+        }
+
+        if (this.usersRefreshTimer) {
+            clearInterval(this.usersRefreshTimer);
+            this.usersRefreshTimer = null;
+        }
+        usersBox.classList.add('hidden');
+        editorBox.classList.remove('hidden');
+
+        const res = await this.postJson('/api/admin/load_file', { file });
+        if (res.status === 'success') document.getElementById('editor').value = res.content;
+    },
+
+    async loadUsers(silent = false) {
+        const tbody = document.getElementById('usersTableBody');
+        if (!silent) {
+            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;">Cargando usuarios...</td></tr>';
+        }
+
+        const res = await this.postJson('/api/admin/users', { correo: this.currentUser?.correo || '' });
+
+        if (res.status === 'success') {
+            this.usersCache = res.users;
+            this.serverNow = res.server_now || Math.floor(Date.now() / 1000);
+
+            document.getElementById('statTotalUsers').innerText = res.users.length;
+            document.getElementById('statTotalAdmins').innerText = res.users.filter(u => u.rango.toLowerCase() === 'admin').length;
+            document.getElementById('statOnlineUsers').innerText = res.users.filter(u => this.isUserOnline(u)).length;
+
+            const badge = document.getElementById('dbModeBadge');
+            if (badge && res.db_mode) {
+                badge.innerText = `DB: ${res.db_mode}`;
+                badge.className = `db-badge ${res.db_mode.includes('TURSO') ? 'db-turso' : 'db-local'}`;
+            }
+
+            this.renderUsers();
+        } else if (!silent) {
+            tbody.innerHTML = `<tr><td colspan="9" style="color:red; text-align:center;">Error: ${res.message}</td></tr>`;
+        }
+    },
+
+    renderUsers() {
+        const tbody = document.getElementById('usersTableBody');
+        const query = (document.getElementById('userSearchInput')?.value || '').trim().toLowerCase();
+
+        const filtrados = this.usersCache.filter(u =>
+            (u.nombre || '').toLowerCase().includes(query) ||
+            (u.user_unico || '').toLowerCase().includes(query) ||
+            (u.correo || '').toLowerCase().includes(query)
+        );
+
+        if (filtrados.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:#888;">No se encontraron usuarios</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = filtrados.map(u => {
+            const isAdmin = u.rango.toLowerCase() === 'admin';
+            const isProtected = u.correo === 'avion18040@gmail.com' || (this.currentUser && u.correo === this.currentUser.correo);
+            const online = this.isUserOnline(u);
+            const activeMins = parseInt(u.active_minutes, 10) || 0;
+            const cumpleText = u.cumpleanos ? `<div style="font-size:0.75rem; color:#888; margin-top:3px;">Cumple: ${this.escapeHtml(this.formatBirthday(u.cumpleanos))}</div>` : '';
+
+            const statusHtml = online
+                ? `<div class="status-box">
+                        <div class="status-line" style="color:#00e676;"><span class="dot-online"></span> EN LÍNEA</div>
+                        <div class="status-sub">${activeMins > 0 ? activeMins + ' min activo' : 'Recién conectado'}</div>
+                   </div>`
+                : `<div class="status-box">
+                        <div class="status-line" style="color:#888;"><span class="dot-offline"></span> DESCONECTADO</div>
+                        <div class="status-sub">Última vez: ${this.formatLastSeen(u.last_seen)}</div>
+                   </div>`;
+
+            const actionButtons = isProtected
+                ? `<span style="color:#666; font-size:0.85rem;">CUENTA PROTEGIDA</span>`
+                : `<div class="actions-cell">
+                        <button class="btn-action ${isAdmin ? 'btn-demote' : 'btn-promote'}" onclick="app.changeRank(${u.id}, '${isAdmin ? 'User' : 'Admin'}')">
+                            ${isAdmin ? 'QUITAR ADMIN' : 'DAR ADMIN'}
+                        </button>
+                        <button class="btn-action btn-delete" onclick="app.deleteUser(${u.id})">
+                            ELIMINAR
+                        </button>
+                   </div>`;
+
+            return `
+                <tr>
+                    <td>#${u.id}</td>
+                    <td><img src="${this.photoUrl(u.foto)}" class="table-avatar"></td>
+                    <td>${this.escapeHtml(u.nombre)}</td>
+                    <td style="color:var(--blue-light);">@${this.escapeHtml(u.user_unico)}</td>
+                    <td>${this.escapeHtml(u.correo)}</td>
+                    <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
+                    <td>${statusHtml}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'BETA 261412')}${cumpleText}</td>
+                    <td>${actionButtons}</td>
+                </tr>
+            `;
+        }).join('');
+    },
+
+    async changeRank(id, nuevoRango) {
+        const accion = nuevoRango === 'Admin' ? 'dar acceso de ADMINISTRADOR a' : 'quitar acceso de administrador a';
+        if (!confirm(`¿Seguro que deseas ${accion} este usuario?`)) return;
+
+        const res = await this.postJson('/api/admin/toggle_rank', { id, rango: nuevoRango });
+
+        if (res.status === 'success') {
+            await this.loadUsers();
+        } else {
+            alert("Error: " + (res.message || "No se pudo cambiar el rango"));
+        }
+    },
+
+    async deleteUser(id) {
+        const usuario = this.usersCache.find(u => u.id === id);
+        const nombre = usuario ? usuario.nombre : `#${id}`;
+        if (!confirm(`¿Eliminar permanentemente al usuario "${nombre}"? Esta acción no se puede deshacer.`)) return;
+
+        const res = await this.postJson('/api/admin/delete_user', { id });
+
+        if (res.status === 'success') {
+            await this.loadUsers();
+        } else {
+            alert("Error: " + (res.message || "No se pudo eliminar el usuario"));
+        }
+    },
+
+    async save() {
+        const file = document.getElementById('fileSel').value;
+        if (file === 'users') return;
+        const content = document.getElementById('editor').value;
+        const res = await this.postJson('/api/admin/save_file', { file, content });
+        if (res.status === 'success') {
+            alert(res.message || "Kernel Actualizado");
+        } else {
+            alert("Error al guardar: " + (res.message || "No se pudo guardar"));
+        }
+    }
+};
+
+window.onload = () => app.init();
