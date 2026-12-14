@@ -15,13 +15,16 @@
             --card-bg: rgba(12, 12, 16, 0.9); --input-bg: #000000;
             --border-subtle: #333333; --muted-text: #bbbbbb;
         }
-        body.light-mode { 
+        html.light-mode, body.light-mode { 
             --dark-bg: #eef0f4; --text-main: #141418; 
-            --glass: rgba(255, 255, 255, 0.95); --panel-bg: rgba(255, 255, 255, 0.97);
+            --glass: rgba(255, 255, 255, 0.96); --panel-bg: rgba(255, 255, 255, 0.98);
             --card-bg: #ffffff; --input-bg: #ffffff;
-            --border-subtle: #d0d7e2; --muted-text: #4a5160;
+            --border-subtle: #c8d0dc; --muted-text: #4a5160;
             color-scheme: light;
         }
+        html.light-mode input,
+        html.light-mode select,
+        html.light-mode textarea,
         body.light-mode input,
         body.light-mode select,
         body.light-mode textarea {
@@ -30,6 +33,25 @@
             border-color: #cbd2df !important;
             color-scheme: light;
         }
+        html.light-mode .glass-panel,
+        html.light-mode .nav-item,
+        html.light-mode .changelog-item,
+        html.light-mode .about-blank-box,
+        html.light-mode .yt-video-card,
+        html.light-mode .feedback-form-box,
+        html.light-mode .feedback-card,
+        html.light-mode .note-card,
+        html.light-mode .upload-center-box,
+        html.light-mode .images-gallery-panel,
+        html.light-mode .image-card,
+        html.light-mode .folders-bar-wrap,
+        html.light-mode .folder-chip,
+        html.light-mode .audio-card,
+        html.light-mode .admin-mgmt-bar,
+        html.light-mode .cropper-box,
+        html.light-mode .edit-panel-box,
+        html.light-mode .settings-container,
+        html.light-mode .theme-switcher-box,
         body.light-mode .glass-panel,
         body.light-mode .nav-item,
         body.light-mode .changelog-item,
@@ -53,21 +75,32 @@
             color: #141418 !important;
             border-color: #d4dae6 !important;
         }
+        html.light-mode .nav-item.active,
         body.light-mode .nav-item.active {
             background: linear-gradient(90deg, var(--blue-dark), var(--blue-light)) !important;
             color: #ffffff !important;
             border-color: var(--blue-light) !important;
         }
+        html.light-mode .theme-opt-btn,
         body.light-mode .theme-opt-btn {
-            background: #f2f4f8 !important;
+            background: #eef1f6 !important;
             color: #141418 !important;
-            border-color: #cbd2df !important;
+            border-color: #c6cedb !important;
         }
+        html.light-mode .theme-opt-btn.active,
         body.light-mode .theme-opt-btn.active {
             background: linear-gradient(90deg, var(--blue-dark), var(--blue-light)) !important;
             color: #ffffff !important;
             border-color: var(--blue-light) !important;
         }
+        html.light-mode .changelog-header h4,
+        html.light-mode .audio-title-text,
+        html.light-mode .image-card-title,
+        html.light-mode .folder-chip,
+        html.light-mode .yt-card-title,
+        html.light-mode .feedback-author-name,
+        html.light-mode .feedback-msg,
+        html.light-mode .admin-reply-text,
         body.light-mode .changelog-header h4,
         body.light-mode .audio-title-text,
         body.light-mode .image-card-title,
@@ -78,6 +111,17 @@
         body.light-mode .admin-reply-text {
             color: #141418 !important;
         }
+        html.light-mode .changelog-item p,
+        html.light-mode .audio-tags-line,
+        html.light-mode .audio-comment-line,
+        html.light-mode .profile-meta,
+        html.light-mode .edit-field-label,
+        html.light-mode .folders-bar-header,
+        html.light-mode .sidebar-header,
+        html.light-mode .theme-switcher-title,
+        html.light-mode .yt-card-date,
+        html.light-mode .feedback-author-sub,
+        html.light-mode .images-empty-msg,
         body.light-mode .changelog-item p,
         body.light-mode .audio-tags-line,
         body.light-mode .audio-comment-line,
@@ -91,22 +135,26 @@
         body.light-mode .images-empty-msg {
             color: #4a5160 !important;
         }
+        html.light-mode .now-playing-bar,
         body.light-mode .now-playing-bar {
             background: linear-gradient(135deg, #f3e8ff, #ffffff) !important;
         }
+        html.light-mode .now-playing-title,
         body.light-mode .now-playing-title {
             color: #141418 !important;
         }
+        html.light-mode .now-playing-sub,
         body.light-mode .now-playing-sub {
             color: #5e35b1 !important;
         }
+        html.light-mode .users-table td,
         body.light-mode .users-table td {
             background: #ffffff !important;
             color: #141418 !important;
             border-bottom-color: #e0e4ec !important;
         }
 
-        * { margin: 0; padding: 0; box-sizing: border-box; transition: background 0.3s, color 0.3s, border-color 0.3s; }
+        * { margin: 0; padding: 0; box-sizing: border-box; transition: background 0.25s, color 0.25s, border-color 0.25s; }
         html, body { width: 100%; max-width: 100%; overflow-x: hidden; }
         body { background: var(--dark-bg); font-family: 'Impact', sans-serif; color: var(--text-main); min-height: 100vh; }
         @keyframes flow { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
@@ -131,7 +179,7 @@
         .session-notice { background: rgba(255, 59, 59, 0.16); border: 1px solid #ff3b3b; color: #ff5252; font-family: monospace; font-size: 0.85rem; padding: 10px 14px; border-radius: 12px; margin-bottom: 16px; text-align: center; }
 
         /* --- AJUSTES, TEMA VISUAL, EDITOR DE PERFIL Y REGISTRO --- */
-        .settings-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 5000; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(10px); padding: 16px; overflow-y: auto; }
+        .settings-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.78); z-index: 5000; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(10px); padding: 16px; overflow-y: auto; }
         .settings-container { display: flex; gap: 35px; align-items: center; width: 780px; max-width: 100%; background: var(--panel-bg); border-radius: 30px; padding: 34px; border: 1px solid var(--blue-light); box-shadow: 0 20px 50px rgba(0,0,0,0.5); }
         .settings-left { display: flex; flex-direction: column; align-items: flex-start; min-width: 210px; }
         .settings-right { flex: 1; display: flex; flex-direction: column; gap: 10px; width: 100%; }
@@ -288,7 +336,6 @@
         .color-swatch.selected { border-color: #fff; transform: scale(1.12); box-shadow: 0 0 10px rgba(0,0,0,0.5); }
         .color-native-input { width: 42px; height: 34px; padding: 2px; margin: 0; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--input-bg); cursor: pointer; }
 
-        /* Reproductor activo */
         .now-playing-bar { background: linear-gradient(135deg, rgba(59, 19, 110, 0.95), rgba(22, 22, 30, 0.96)); border: 1px solid var(--lilac-main); border-radius: 18px; padding: 14px 16px; margin-bottom: 18px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 8px 26px rgba(179, 136, 255, 0.22); }
         .now-playing-top { display: flex; align-items: center; gap: 14px; }
         .now-playing-cover { width: 58px; height: 58px; border-radius: 12px; object-fit: cover; border: 2px solid var(--lilac-main); background: #0a0a0a; flex-shrink: 0; }
@@ -297,7 +344,6 @@
         .now-playing-sub { font-family: monospace; font-size: 0.82rem; color: #e2ccff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
         .now-playing-bar audio { width: 100%; height: 38px; border-radius: 10px; outline: none; }
 
-        /* Lista de audios */
         .audios-list { display: flex; flex-direction: column; gap: 12px; }
         .audio-card { background: var(--card-bg); border: 1px solid var(--border-subtle); border-left: 4px solid var(--lilac-main); border-radius: 16px; padding: 14px; display: flex; gap: 14px; align-items: center; }
         .audio-track-badge { min-width: 64px; padding: 8px 6px; border-radius: 11px; background: rgba(128, 128, 128, 0.08); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; flex-shrink: 0; font-family: monospace; }
@@ -350,7 +396,6 @@
         .btn-demote { background: #555; }
         .btn-delete { background: #a80000; }
 
-        /* --- ADAPTACIÓN COMPLETA A TELÉFONO --- */
         @media (max-width: 768px) {
             .title-bar { font-size: 0.84rem; padding: 10px 8px; }
             .user-icon { width: 44px; height: 44px; top: 47px; right: 12px; }
@@ -411,7 +456,7 @@
                 <div id="sessionNotice" class="session-notice hidden"></div>
                 <input type="email" id="email" placeholder="EMAIL">
                 <input type="password" id="pass" placeholder="PASSWORD">
-                <button class="btn-animated" onclick="app.login()">CONECTAR</button>
+                <button type="button" class="btn-animated" onclick="app.login()">CONECTAR</button>
                 <p style="text-align:center; margin-top:16px; cursor:pointer; color:var(--blue-light);" onclick="app.openReg()">NUEVO REGISTRO</p>
                 <button type="button" class="btn-animated" style="background:none; border:1px solid var(--border-subtle); color:var(--text-main); margin-top:14px;" onclick="app.returnToPublicHome()">VOLVER AL INICIO</button>
             </div>
@@ -445,7 +490,7 @@
                 <input type="date" id="regCumple" class="edit-input">
 
                 <div class="edit-actions-row">
-                    <button id="btnFinishReg" class="btn-animated" onclick="app.finishReg()">CREAR CUENTA</button>
+                    <button type="button" id="btnFinishReg" class="btn-animated" onclick="app.finishReg()">CREAR CUENTA</button>
                     <button type="button" class="btn-animated" style="background:none; border:1px solid var(--border-subtle); color:var(--text-main);" onclick="app.closeReg()">CANCELAR</button>
                 </div>
             </div>
@@ -454,7 +499,7 @@
             <div id="welcomeBox" class="glass-panel hidden" style="max-width:480px; margin:auto;">
                 <h2 style="text-align:center; color:var(--blue-light);">BIENVENIDO</h2>
                 <p id="welcomeMsg" style="text-align:center; font-size:1.8rem; margin:25px 0;"></p>
-                <button class="btn-animated" onclick="app.login(true)">ENTRAR A MI CUENTA</button>
+                <button type="button" class="btn-animated" onclick="app.login(true)">ENTRAR A MI CUENTA</button>
             </div>
         </div>
     </div>
@@ -518,7 +563,7 @@
             <input type="date" id="editCumple" class="edit-input">
 
             <div class="edit-actions-row">
-                <button id="btnSaveProfile" class="btn-animated" onclick="app.saveProfile()">GUARDAR CAMBIOS</button>
+                <button type="button" id="btnSaveProfile" class="btn-animated" onclick="app.saveProfile()">GUARDAR CAMBIOS</button>
                 <button type="button" class="btn-animated" style="background:none; border:1px solid var(--border-subtle); color:var(--text-main);" onclick="app.closeEditProfile()">CANCELAR</button>
             </div>
         </div>
@@ -556,12 +601,12 @@
                 <option value="users">Usuarios Registrados</option>
                 <option value="audio">Gestor de Audio y Carpetas</option>
                 <option value="about">Sobre Mí (Editar Bio)</option>
-                <option value="feedback">Comentarios y SugERENCIAS</option>
+                <option value="feedback">Comentarios y Sugerencias</option>
             </select>
 
             <div id="codeEditorContainer">
                 <textarea id="editor" spellcheck="false" style="width:100%; height:480px; padding:16px; font-family:monospace; text-align:left;"></textarea>
-                <button class="btn-animated" onclick="app.save()">GUARDAR CAMBIOS</button>
+                <button type="button" class="btn-animated" onclick="app.save()">GUARDAR CAMBIOS</button>
             </div>
 
             <div id="usersListContainer" class="hidden">
@@ -593,17 +638,16 @@
                         <tbody id="usersTableBody"></tbody>
                     </table>
                 </div>
-                <button class="btn-animated" style="margin-top:15px;" onclick="app.loadUsers()">ACTUALIZAR LISTA</button>
+                <button type="button" class="btn-animated" style="margin-top:15px;" onclick="app.loadUsers()">ACTUALIZAR LISTA</button>
             </div>
 
-            <!-- CONTENEDORES COMPARTIDOS EN EL PANEL ADMIN -->
             <div id="adminAudioContainer" class="hidden" style="margin-top:14px;"></div>
             <div id="adminAboutContainer" class="hidden" style="margin-top:14px;"></div>
             <div id="adminFeedbackContainer" class="hidden" style="margin-top:14px;"></div>
         </div>
     </div>
 
-    <!-- PANEL PRINCIPAL DE INICIO / USUARIO (PRIMERO AL ABRIR LA WEB) -->
+    <!-- PANEL PRINCIPAL DE INICIO / USUARIO -->
     <div id="userPanelView" class="user-dashboard">
         <aside class="user-sidebar">
             <div class="sidebar-header">MENÚ DE INICIO</div>
@@ -638,7 +682,6 @@
         </aside>
 
         <main class="user-main-area">
-            <!-- 1. SECCIÓN NUEVA VERSIÓN -->
             <section id="userSecVersion" class="glass-panel section-card">
                 <div class="version-banner ver-beta">
                     <h3>JOSHI ARCHIVE — BETA 4.1</h3>
@@ -657,28 +700,14 @@
                             <h4>UNIFICACIÓN BETA 4 + MODO NOCHE, BLANCO Y ADAPTATIVO</h4>
                             <span class="ver-pill">BETA 4</span>
                         </div>
-                        <p>Consolida todas las funciones de las betas 261412 (biblioteca de audio compartida de hasta 100 MB, carpetas con colores, orden por disco/canción y productor, sección Sobre Mí editable, canal de YouTube @korean-studio01 en vivo y comentarios con respuestas individuales) junto con un selector de tema visual Noche, Blanco y Adaptativo al sistema en Ajustes.</p>
+                        <p>Consolida todas las funciones de las betas 261412 junto con un selector de tema visual Noche, Blanco y Adaptativo al sistema en Ajustes.</p>
                     </div>
                     <div class="changelog-item ver-lilac" data-version="BETA 261412.2">
                         <div class="changelog-header">
                             <h4>METADATOS DE DISCO/PISTA/PRODUCTOR, YOUTUBE EN VIVO Y COMENTARIOS</h4>
                             <span class="ver-pill">BETA 261412.2</span>
                         </div>
-                        <p>Icono por defecto de portada actualizado a símbolo de audio, etiquetas de N° de disco, N° de canción y productor con ordenamiento automático y número visible al costado izquierdo, además de las secciones Sobre Mí, Mi Canal de YouTube y Comentarios y Sugerencias.</p>
-                    </div>
-                    <div class="changelog-item ver-lilac" data-version="BETA 261412.1">
-                        <div class="changelog-header">
-                            <h4>JOSHI ARCHIVE, BIBLIOTECA DE AUDIO COMPARTIDA Y SOPORTE DE HASTA 100 MB</h4>
-                            <span class="ver-pill">BETA 261412.1</span>
-                        </div>
-                        <p>La plataforma pasa a llamarse Joshi Archive, soporta pistas de hasta 100 MB y comparte los audios y carpetas subidos por el administrador con todos los usuarios para reproducir y descargar.</p>
-                    </div>
-                    <div class="changelog-item ver-lilac" data-version="BETA 261412">
-                        <div class="changelog-header">
-                            <h4>GESTOR DE AUDIO, PORTADAS, ETIQUETAS EDITABLES Y CARPETAS DE COLORES</h4>
-                            <span class="ver-pill">BETA 261412</span>
-                        </div>
-                        <p>Sube pistas con portada visible, reprodúcelas o descárgalas, edita sus etiquetas y organízalas en carpetas personalizadas con nombre y color.</p>
+                        <p>Icono por defecto de portada actualizado a símbolo de audio, etiquetas de N° de disco, N° de canción y productor con ordenamiento automático y número visible al costado izquierdo, además de las secciones Sobre Mí, Mi Canal de YouTube (@korean-studio01) y Comentarios y Sugerencias.</p>
                     </div>
                     <div class="changelog-item ver-official" data-version="OFICIAL 2">
                         <div class="changelog-header">
@@ -690,7 +719,6 @@
                 </div>
             </section>
 
-            <!-- 2. SECCIÓN SOBRE MÍ -->
             <section id="userSecAbout" class="glass-panel section-card hidden">
                 <div id="sharedAboutWorkspace">
                     <h2 class="section-title">SOBRE MÍ</h2>
@@ -703,12 +731,11 @@
                 </div>
             </section>
 
-            <!-- 3. SECCIÓN MI CANAL DE YOUTUBE (@korean-studio01) -->
             <section id="userSecYoutube" class="glass-panel section-card hidden">
                 <div class="yt-channel-banner">
                     <div class="yt-channel-info">
                         <h3>MI CANAL DE YOUTUBE — @KOREAN-STUDIO01</h3>
-                        <p>Cada video nuevo subido al canal aparece automáticamente aquí</p>
+                        <p>Cada video nuevo subido a https://www.youtube.com/@korean-studio01 aparece aquí</p>
                     </div>
                     <div class="yt-btn-row">
                         <button type="button" class="btn-yt-refresh" onclick="app.loadYoutubeFeed(true)">ACTUALIZAR</button>
@@ -720,16 +747,14 @@
                 </div>
             </section>
 
-            <!-- 4. SECCIÓN NOTAS -->
             <section id="userSecNotes" class="glass-panel section-card hidden">
                 <h2 class="section-title">BLOC DE NOTAS</h2>
                 <input type="text" id="noteTitle" class="note-input" placeholder="Título de la nota...">
                 <textarea id="noteBody" class="note-input" rows="4" placeholder="Escribe tus apuntes aquí..."></textarea>
-                <button class="btn-animated" onclick="app.saveNote()">GUARDAR NOTA</button>
+                <button type="button" class="btn-animated" onclick="app.saveNote()">GUARDAR NOTA</button>
                 <div id="notesList" class="notes-grid"></div>
             </section>
 
-            <!-- 5. SECCIÓN IMÁGENES SUBIDAS -->
             <section id="userSecImages" class="glass-panel section-card hidden">
                 <h2 class="section-title">IMÁGENES SUBIDAS</h2>
 
@@ -745,7 +770,6 @@
                 </div>
             </section>
 
-            <!-- 6. SECCIÓN AUDIO -->
             <section id="userSecAudio" class="glass-panel section-card hidden">
                 <div id="sharedAudioWorkspace">
                     <h2 class="section-title" style="color:var(--lilac-main);">AUDIO Y CARPETAS</h2>
@@ -755,7 +779,6 @@
                         <button type="button" class="btn-secondary-box" onclick="app.openFolderModal()">+ NUEVA CARPETA</button>
                     </div>
 
-                    <!-- BARRA DE CARPETAS CON COLOR -->
                     <div class="folders-bar-wrap">
                         <div class="folders-bar-header">
                             <span>CARPETAS DE AUDIO</span>
@@ -764,7 +787,6 @@
                         <div id="audioFoldersBar" class="folders-chips"></div>
                     </div>
 
-                    <!-- REPRODUCTOR ACTIVO -->
                     <div id="nowPlayingBar" class="now-playing-bar hidden">
                         <div class="now-playing-top">
                             <img id="npCover" src="" class="now-playing-cover">
@@ -777,14 +799,12 @@
                         <audio id="mainAudioPlayer" controls preload="metadata"></audio>
                     </div>
 
-                    <!-- LISTA DE PISTAS DE AUDIO -->
                     <div id="audiosListContainer" class="audios-list">
                         <p class="images-empty-msg">Cargando biblioteca de audio...</p>
                     </div>
                 </div>
             </section>
 
-            <!-- 7. SECCIÓN COMENTARIOS Y SUGERENCIAS -->
             <section id="userSecFeedback" class="glass-panel section-card hidden">
                 <div id="sharedFeedbackWorkspace">
                     <h2 class="section-title">COMENTARIOS Y SUGERENCIAS</h2>
@@ -809,7 +829,7 @@
         </main>
     </div>
 
-    <!-- MODAL CREAR / EDITAR CARPETA DE AUDIO (SOLO ADMIN) -->
+    <!-- MODAL CREAR / EDITAR CARPETA DE AUDIO -->
     <div id="folderModal" class="settings-overlay hidden">
         <div class="edit-panel-box" style="border-color:var(--lilac-main);">
             <h2 id="folderModalTitle" class="edit-title" style="color:var(--lilac-main);">NUEVA CARPETA DE AUDIO</h2>
@@ -838,7 +858,7 @@
         </div>
     </div>
 
-    <!-- MODAL SUBIR / EDITAR ETIQUETAS Y PORTADA DE AUDIO (SOLO ADMIN) -->
+    <!-- MODAL SUBIR / EDITAR ETIQUETAS Y PORTADA DE AUDIO -->
     <div id="audioModal" class="settings-overlay hidden">
         <div class="edit-panel-box" style="border-color:var(--lilac-main);">
             <h2 id="audioModalTitle" class="edit-title" style="color:var(--lilac-main);">SUBIR AUDIO</h2>
@@ -912,6 +932,6 @@
         <button type="button" class="btn-animated" style="max-width:220px; margin-top:14px;" onclick="app.closeLightbox()">CERRAR</button>
     </div>
 
-    <script src="/static/js/main.js?v=411"></script>
+    <script src="/static/js/main.js?v=412"></script>
 </body>
 </html>
