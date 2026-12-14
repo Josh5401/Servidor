@@ -2,8 +2,9 @@ const app = {
     currentUser: null,
     lastView: 'authView',
     tempAuth: null,
+    usersCache: [],
 
-    init() { console.log("Logic System General 2.0 Online"); },
+    init() { console.log("Logic System Beta 2.1 Online"); },
 
     regStep(n) {
         const steps = ['loginBox', 'regStep1', 'regStep2', 'regStep3', 'welcomeBox'];
@@ -22,7 +23,7 @@ const app = {
             correo: document.getElementById('regCorreo').value.trim().toLowerCase(),
             password: document.getElementById('regPass').value,
             user_unico: document.getElementById('regUser').value,
-            fecha_nac: 'G2.0'
+            fecha_nac: 'B2.1'
         };
         const res = await fetch('/api/register', {
             method: 'POST',
@@ -121,23 +122,94 @@ const app = {
 
     async loadUsers() {
         const tbody = document.getElementById('usersTableBody');
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Cargando usuarios...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">Cargando usuarios...</td></tr>';
 
         const res = await fetch('/api/admin/users', { method: 'POST' }).then(r => r.json());
         if (res.status === 'success') {
-            tbody.innerHTML = res.users.map(u => `
+            this.usersCache = res.users;
+            document.getElementById('statTotalUsers').innerText = res.users.length;
+            document.getElementById('statTotalAdmins').innerText = res.users.filter(u => u.rango.toLowerCase() === 'admin').length;
+            this.renderUsers();
+        } else {
+            tbody.innerHTML = `<tr><td colspan="8" style="color:red; text-align:center;">Error: ${res.message}</td></tr>`;
+        }
+    },
+
+    renderUsers() {
+        const tbody = document.getElementById('usersTableBody');
+        const query = (document.getElementById('userSearchInput')?.value || '').trim().toLowerCase();
+
+        const filtrados = this.usersCache.filter(u =>
+            (u.nombre || '').toLowerCase().includes(query) ||
+            (u.user_unico || '').toLowerCase().includes(query) ||
+            (u.correo || '').toLowerCase().includes(query)
+        );
+
+        if (filtrados.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#888;">No se encontraron usuarios</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = filtrados.map(u => {
+            const isAdmin = u.rango.toLowerCase() === 'admin';
+            const isProtected = u.correo === 'avion18040@gmail.com' || (this.currentUser && u.correo === this.currentUser.correo);
+
+            const actionButtons = isProtected
+                ? `<span style="color:#666; font-size:0.85rem;">CUENTA PROTEGIDA</span>`
+                : `<div class="actions-cell">
+                        <button class="btn-action ${isAdmin ? 'btn-demote' : 'btn-promote'}" onclick="app.changeRank(${u.id}, '${isAdmin ? 'User' : 'Admin'}')">
+                            ${isAdmin ? 'QUITAR ADMIN' : 'DAR ADMIN'}
+                        </button>
+                        <button class="btn-action btn-delete" onclick="app.deleteUser(${u.id}, '${u.nombre.replace(/'/g, "\\'")}')">
+                            ELIMINAR
+                        </button>
+                   </div>`;
+
+            return `
                 <tr>
                     <td>#${u.id}</td>
                     <td><img src="/uploads/${u.foto || 'default.png'}" class="table-avatar"></td>
                     <td>${u.nombre}</td>
                     <td style="color:var(--blue-light);">@${u.user_unico}</td>
                     <td>${u.correo}</td>
-                    <td><span class="badge-rank ${u.rango.toLowerCase() === 'admin' ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
+                    <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${u.fecha_nac || 'G1.0'}</td>
+                    <td>${actionButtons}</td>
                 </tr>
-            `).join('');
+            `;
+        }).join('');
+    },
+
+    async changeRank(id, nuevoRango) {
+        const accion = nuevoRango === 'Admin' ? 'dar acceso de ADMINISTRADOR a' : 'quitar acceso de administrador a';
+        if (!confirm(`¿Seguro que deseas ${accion} este usuario?`)) return;
+
+        const res = await fetch('/api/admin/toggle_rank', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ id, rango: nuevoRango })
+        }).then(r => r.json());
+
+        if (res.status === 'success') {
+            await this.loadUsers();
         } else {
-            tbody.innerHTML = `<tr><td colspan="7" style="color:red; text-align:center;">Error: ${res.message}</td></tr>`;
+            alert("Error: " + (res.message || "No se pudo cambiar el rango"));
+        }
+    },
+
+    async deleteUser(id, nombre) {
+        if (!confirm(`¿Eliminar permanentemente al usuario "${nombre}"? Esta acción no se puede deshacer.`)) return;
+
+        const res = await fetch('/api/admin/delete_user', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ id })
+        }).then(r => r.json());
+
+        if (res.status === 'success') {
+            await this.loadUsers();
+        } else {
+            alert("Error: " + (res.message || "No se pudo eliminar el usuario"));
         }
     },
 
