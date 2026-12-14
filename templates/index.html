@@ -18,7 +18,7 @@
         @keyframes blinkOnline { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
         .title-bar { width: 100%; padding: 12px; position: fixed; top: 0; z-index: 2000; text-align: center; font-size: 0.9rem; background: linear-gradient(90deg, var(--blue-dark), var(--blue-light), var(--blue-dark)); background-size: 200% auto; animation: flow 3s linear infinite; color: white; }
         .user-icon { width: 55px; height: 55px; border-radius: 50%; border: 2px solid var(--blue-light); cursor: pointer; position: fixed; top: 60px; right: 30px; z-index: 2100; object-fit: cover; background: #111; }
-        .split-container { display: flex; width: 100%; height: 100vh; padding: 40px; gap: 40px; align-items: center; }
+        .split-container { display: flex; width: 100%; min-height: 100vh; padding: 75px 40px 40px; gap: 40px; align-items: center; }
         .dev-side { flex: 1.2; display: flex; justify-content: center; }
         .dev-box { width: 380px; height: 380px; border-radius: 40px; background: linear-gradient(135deg, var(--blue-dark), var(--blue-light)); display: flex; flex-direction: column; align-items: center; justify-content: center; animation: pulse 4s infinite; box-shadow: 0 10px 50px rgba(45, 91, 255, 0.4); color: white; }
         .dev-box h1 { font-size: 4.5rem; margin: 0; }
@@ -29,7 +29,7 @@
         .btn-animated:disabled { opacity: 0.55; cursor: not-allowed; }
         .hidden { display: none !important; }
 
-        /* --- AJUSTES Y EDITOR DE PERFIL (BETA 2.2) --- */
+        /* --- AJUSTES, EDITOR DE PERFIL Y REGISTRO (BETA 2.2) --- */
         .settings-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 5000; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(10px); padding: 16px; overflow-y: auto; }
         .settings-container { display: flex; gap: 35px; align-items: center; width: 760px; max-width: 95vw; background: var(--panel-bg); border-radius: 30px; padding: 34px; border: 1px solid var(--blue-light); box-shadow: 0 20px 50px rgba(0,0,0,0.7); }
         .settings-left { display: flex; flex-direction: column; align-items: flex-start; min-width: 210px; }
@@ -108,6 +108,10 @@
         .btn-delete { background: #a80000; }
 
         @media (max-width: 768px) {
+            .split-container { flex-direction: column; padding: 75px 16px 35px; gap: 24px; }
+            .dev-box { width: 220px; height: 220px; border-radius: 30px; }
+            .dev-box h1 { font-size: 3.2rem; }
+            .dev-box p { font-size: 1.2rem; }
             .user-dashboard { flex-direction: column; }
             .user-sidebar { width: 100%; border-right: none; border-bottom: 1px solid rgba(45, 91, 255, 0.35); padding: 20px; }
             .user-main-area { padding: 25px 15px; }
@@ -123,30 +127,50 @@
 
     <div id="authView" class="split-container">
         <div class="dev-side"><div class="dev-box"><h1>B2.2</h1><p>Beta Version</p></div></div>
-        <div style="flex:1;">
+        <div style="flex:1; width:100%;">
+            <!-- INICIO DE SESIÓN -->
             <div id="loginBox" class="glass-panel" style="max-width:480px; margin:auto;">
                 <h2 style="text-align:center; color:var(--blue-light); margin-bottom:25px; font-size:2.2rem;">SYSTEM LOGIN</h2>
                 <input type="email" id="email" placeholder="EMAIL">
                 <input type="password" id="pass" placeholder="PASSWORD">
                 <button class="btn-animated" onclick="app.login()">CONECTAR</button>
-                <p style="text-align:center; margin-top:20px; cursor:pointer;" onclick="app.regStep(1)">NUEVO REGISTRO</p>
+                <p style="text-align:center; margin-top:20px; cursor:pointer; color:var(--blue-light);" onclick="app.openReg()">NUEVO REGISTRO</p>
             </div>
-            <div id="regStep1" class="glass-panel hidden" style="max-width:480px; margin:auto;">
-                <input type="text" id="regNombre" placeholder="NOMBRE COMPLETO" oninput="app.checkStep1()">
-                <input type="email" id="regCorreo" placeholder="CORREO" oninput="app.checkStep1()">
-                <input type="password" id="regPass" placeholder="CONTRASEÑA" oninput="app.checkStep1()">
-                <button id="btnNext1" class="btn-animated" onclick="app.regStep(2)" disabled>SIGUIENTE</button>
+
+            <!-- PANEL CREAR NUEVO USUARIO (MISMO DISEÑO QUE EDITAR PERFIL) -->
+            <div id="regBox" class="edit-panel-box hidden" style="margin:auto;">
+                <h2 class="edit-title">CREAR NUEVO USUARIO — B2.2</h2>
+
+                <div class="edit-avatar-wrap">
+                    <img id="regFotoPreview" src="/uploads/default.png" class="edit-avatar-preview" onclick="document.getElementById('regFoto').click()">
+                    <input type="file" id="regFoto" accept="image/*" class="hidden" onchange="app.previewRegPhoto(this.files[0])">
+                    <button type="button" class="edit-avatar-btn" onclick="document.getElementById('regFoto').click()">ELEGIR FOTO DE PERFIL</button>
+                </div>
+
+                <label class="edit-field-label" for="regNombre">NOMBRE COMPLETO</label>
+                <input type="text" id="regNombre" class="edit-input" placeholder="Tu nombre completo">
+
+                <label class="edit-field-label" for="regUser">APODO (@USUARIO)</label>
+                <input type="text" id="regUser" class="edit-input" placeholder="Tu apodo único">
+
+                <label class="edit-field-label" for="regCorreo">CORREO</label>
+                <input type="email" id="regCorreo" class="edit-input" placeholder="correo@ejemplo.com">
+
+                <label class="edit-field-label" for="regPass">CONTRASEÑA</label>
+                <input type="password" id="regPass" class="edit-input" placeholder="Crea una contraseña">
+
+                <label class="edit-field-label" for="regCumple">FECHA DE CUMPLEAÑOS</label>
+                <input type="date" id="regCumple" class="edit-input">
+
+                <div class="edit-actions-row">
+                    <button id="btnFinishReg" class="btn-animated" onclick="app.finishReg()">CREAR CUENTA</button>
+                    <button type="button" class="btn-animated" style="background:none; border:1px solid #444;" onclick="app.closeReg()">CANCELAR</button>
+                </div>
             </div>
-            <div id="regStep2" class="glass-panel hidden" style="max-width:480px; margin:auto;">
-                <input type="text" id="regUser" placeholder="APODO / NOMBRE DE USUARIO" oninput="document.getElementById('btnNext2').disabled = this.value.trim().length < 3">
-                <button id="btnNext2" class="btn-animated" onclick="app.regStep(3)" disabled>SIGUIENTE</button>
-            </div>
-            <div id="regStep3" class="glass-panel hidden" style="max-width:480px; margin:auto;">
-                <input type="file" id="regFoto" accept="image/*">
-                <button class="btn-animated" onclick="app.finishReg()">FINALIZAR</button>
-            </div>
+
+            <!-- BIENVENIDA TRAS REGISTRO -->
             <div id="welcomeBox" class="glass-panel hidden" style="max-width:480px; margin:auto;">
-                <h2 style="text-align:center;">BIENVENIDO</h2>
+                <h2 style="text-align:center; color:var(--blue-light);">BIENVENIDO</h2>
                 <p id="welcomeMsg" style="text-align:center; font-size:1.8rem; margin:25px 0;"></p>
                 <button class="btn-animated" onclick="app.login(true)">ENTRAR</button>
             </div>
@@ -272,8 +296,8 @@
                 </div>
                 <div class="changelog-list">
                     <div class="changelog-item">
-                        <h4>NUEVO EDITOR DE PERFIL EN AJUSTES (B2.2)</h4>
-                        <p>Toca tu foto arriba a la derecha y presiona EDITAR PERFIL para cambiar tu foto, nombre, apodo (@usuario) y fecha de cumpleaños.</p>
+                        <h4>NUEVO PANEL DE REGISTRO Y EDITOR DE PERFIL (B2.2)</h4>
+                        <p>Crea tu cuenta con foto, apodo y cumpleaños en una sola vista, o toca tu foto en ajustes y presiona EDITAR PERFIL para modificarlos.</p>
                     </div>
                     <div class="changelog-item">
                         <h4>MENÚ LATERAL MODULAR</h4>
@@ -316,6 +340,6 @@
         </main>
     </div>
 
-    <script src="/static/js/main.js?v=2.2"></script>
+    <script src="/static/js/main.js?v=2.2.1"></script>
 </body>
 </html>
