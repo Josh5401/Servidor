@@ -83,7 +83,7 @@ class TursoHTTPCursor:
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "LogicSystem/2.11"
+                "User-Agent": "LogicSystem/2.2"
             },
             method="POST"
         )
@@ -265,6 +265,7 @@ def init_db():
                 rango TEXT DEFAULT 'User',
                 fecha_nac TEXT,
                 user_unico TEXT UNIQUE,
+                cumpleanos TEXT,
                 last_seen TEXT,
                 session_start TEXT,
                 active_minutes INTEGER DEFAULT 0
@@ -272,6 +273,7 @@ def init_db():
         ''')
 
         for col_def in [
+            "cumpleanos TEXT",
             "last_seen TEXT",
             "session_start TEXT",
             "active_minutes INTEGER DEFAULT 0"
@@ -281,7 +283,6 @@ def init_db():
             except Exception:
                 pass
 
-        # Si Turso está vacío, migra los usuarios base del archivo local
         if USE_TURSO:
             cur.execute("SELECT COUNT(*) FROM usuarios")
             total = cur.fetchone()[0]
@@ -306,7 +307,7 @@ def init_db():
             hash_pass = generate_password_hash('123095', method='pbkdf2:sha256')
             cur.execute('''
                 INSERT INTO usuarios (nombre, correo, password, rango, user_unico, fecha_nac)
-                VALUES ('Admin Logic', ?, ?, 'Admin', 'Avion18', 'B2.11')
+                VALUES ('Admin Logic', ?, ?, 'Admin', 'Avion18', 'B2.2')
             ''', (mi_correo, hash_pass))
 
     try:
@@ -358,15 +359,16 @@ def register():
     def _insert(conn):
         cur = conn.cursor()
         hash_pass = generate_password_hash(data['password'], method='pbkdf2:sha256')
+        apodo = (data.get('user_unico') or '').strip().lstrip('@')
         cur.execute('''
             INSERT INTO usuarios (nombre, correo, password, fecha_nac, user_unico, rango, last_seen, session_start, active_minutes)
             VALUES (?, ?, ?, ?, ?, 'User', ?, ?, 0)
         ''', (
-            data['nombre'],
-            data['correo'],
+            data['nombre'].strip(),
+            data['correo'].strip().lower(),
             hash_pass,
-            data['fecha_nac'],
-            data['user_unico'],
+            data.get('fecha_nac', 'B2.2'),
+            apodo,
             now_str,
             now_str
         ))
@@ -377,7 +379,7 @@ def register():
     except Exception as e:
         err = str(e)
         if "UNIQUE" in err.upper() or "CONSTRAINT" in err.upper():
-            return jsonify({"status": "error", "message": "El correo o usuario ya existe"})
+            return jsonify({"status": "error", "message": "El correo o apodo ya existe"})
         return jsonify({"status": "error", "message": err})
 
 
@@ -391,6 +393,7 @@ def login():
         user = fetch_one_dict(cur)
         if user and check_password_hash(user['password'], data['password']):
             touch_presence(cur, user['correo'], is_init=True)
+            user.pop('password', None)
             return user
         return None
 
@@ -399,6 +402,56 @@ def login():
         if user:
             return jsonify({"status": "success", **user})
         return jsonify({"status": "error", "message": "Denegado"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/update_profile', methods=['POST'])
+def update_profile():
+    data = request.get_json(silent=True) or {}
+    correo = (data.get('correo') or '').strip().lower()
+    nombre = (data.get('nombre') or '').strip()
+    apodo = (data.get('user_unico') or '').strip().lstrip('@')
+    cumpleanos = (data.get('cumpleanos') or '').strip()
+
+    if not correo or not nombre:
+        return jsonify({"status": "error", "message": "El nombre no puede estar vacío"})
+    if len(apodo) < 3:
+        return jsonify({"status": "error", "message": "El apodo debe tener al menos 3 caracteres"})
+
+    def _update(conn):
+        cur = conn.cursor()
+        try:
+            cur.execute("ALTER TABLE usuarios ADD COLUMN cumpleanos TEXT")
+        except Exception:
+            pass
+
+        cur.execute(
+            "SELECT id FROM usuarios WHERE LOWER(user_unico) = LOWER(?) AND LOWER(correo) != LOWER(?)",
+            (apodo, correo)
+        )
+        if cur.fetchone():
+            return None, "Ese apodo ya está ocupado por otro usuario"
+
+        cur.execute(
+            """UPDATE usuarios
+               SET nombre = ?, user_unico = ?, cumpleanos = ?
+               WHERE LOWER(correo) = LOWER(?)""",
+            (nombre, apodo, cumpleanos, correo)
+        )
+        cur.execute(
+            "SELECT id, nombre, correo, foto, rango, fecha_nac, user_unico, cumpleanos FROM usuarios WHERE LOWER(correo) = LOWER(?)",
+            (correo,)
+        )
+        return fetch_one_dict(cur), None
+
+    try:
+        updated_user, err_msg = run_db(_update)
+        if err_msg:
+            return jsonify({"status": "error", "message": err_msg})
+        if not updated_user:
+            return jsonify({"status": "error", "message": "Usuario no encontrado"})
+        return jsonify({"status": "success", "user": updated_user})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
@@ -428,7 +481,7 @@ def upload_photo():
 
     try:
         raw_bytes = foto.read()
-        mime = foto.mimetype or 'image/png'
+        mime = foto.mimetype or 'image/jpeg'
 
         if USE_TURSO and len(raw_bytes) <= 450 * 1024:
             valor_foto = f"data:{mime};base64,{base64.b64encode(raw_bytes).decode('utf-8')}"
@@ -441,7 +494,7 @@ def upload_photo():
 
         def _save_photo(conn):
             cur = conn.cursor()
-            cur.execute("UPDATE usuarios SET foto=? WHERE correo=?", (valor_foto, correo))
+            cur.execute("UPDATE usuarios SET foto=? WHERE LOWER(correo)=LOWER(?)", (valor_foto, correo))
 
         run_db(_save_photo)
         return jsonify({"status": "success", "foto": valor_foto})
@@ -459,7 +512,7 @@ def admin_users():
         if viewer_correo:
             touch_presence(cur, viewer_correo, is_init=False)
         cur.execute(
-            """SELECT id, nombre, correo, foto, rango, fecha_nac, user_unico,
+            """SELECT id, nombre, correo, foto, rango, fecha_nac, user_unico, cumpleanos,
                       last_seen, session_start, active_minutes
                FROM usuarios ORDER BY id ASC"""
         )
