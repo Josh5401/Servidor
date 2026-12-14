@@ -83,13 +83,13 @@ class TursoHTTPCursor:
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "LogicSystem/2.0-Official"
+                "User-Agent": "LogicSystem/261412"
             },
             method="POST"
         )
 
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with urllib.request.urlopen(req, timeout=20) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", errors="ignore")
@@ -201,6 +201,36 @@ def ensure_user_images_table(cur):
     ''')
 
 
+def ensure_audio_tables(cur):
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS audio_folders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            correo TEXT NOT NULL,
+            nombre TEXT NOT NULL,
+            color TEXT DEFAULT '#b388ff',
+            created_at TEXT
+        )
+    ''')
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS user_audios (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            correo TEXT NOT NULL,
+            folder_id INTEGER,
+            titulo TEXT,
+            artista TEXT,
+            album TEXT,
+            genero TEXT,
+            anio TEXT,
+            comentarios TEXT,
+            portada TEXT,
+            audio_src TEXT NOT NULL,
+            filename TEXT,
+            mime_type TEXT,
+            created_at TEXT
+        )
+    ''')
+
+
 def touch_presence(cur, correo, is_init=False):
     if not correo:
         return
@@ -285,6 +315,7 @@ def init_db():
         ''')
 
         ensure_user_images_table(cur)
+        ensure_audio_tables(cur)
 
         for col_def in [
             "cumpleanos TEXT",
@@ -321,7 +352,7 @@ def init_db():
             hash_pass = generate_password_hash('123095', method='pbkdf2:sha256')
             cur.execute('''
                 INSERT INTO usuarios (nombre, correo, password, rango, user_unico, fecha_nac)
-                VALUES ('Admin Logic', ?, ?, 'Admin', 'Avion18', 'OFICIAL 2')
+                VALUES ('Admin Logic', ?, ?, 'Admin', 'Avion18', 'BETA 261412')
             ''', (mi_correo, hash_pass))
 
     try:
@@ -395,7 +426,7 @@ def register():
             nombre,
             correo,
             hash_pass,
-            data.get('fecha_nac', 'OFICIAL 2'),
+            data.get('fecha_nac', 'BETA 261412'),
             apodo,
             cumpleanos,
             now_str,
@@ -610,6 +641,266 @@ def delete_user_image():
 
     try:
         run_db(_del_img)
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+# --- CARPETAS DE AUDIO ---
+@app.route('/api/audio_folders/list', methods=['POST'])
+def list_audio_folders():
+    data = request.get_json(silent=True) or {}
+    correo = (data.get('correo') or '').strip().lower()
+    if not correo:
+        return jsonify({"status": "error", "message": "Correo requerido"})
+
+    def _get(conn):
+        cur = conn.cursor()
+        ensure_audio_tables(cur)
+        cur.execute(
+            "SELECT id, nombre, color, created_at FROM audio_folders WHERE LOWER(correo) = LOWER(?) ORDER BY id ASC",
+            (correo,)
+        )
+        return fetch_all_dicts(cur)
+
+    try:
+        folders = run_db(_get)
+        return jsonify({"status": "success", "folders": folders})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/audio_folders/create', methods=['POST'])
+def create_audio_folder():
+    data = request.get_json(silent=True) or {}
+    correo = (data.get('correo') or '').strip().lower()
+    nombre = (data.get('nombre') or '').strip()
+    color = (data.get('color') or '#b388ff').strip()
+
+    if not correo or not nombre:
+        return jsonify({"status": "error", "message": "Escribe un nombre para la carpeta"})
+
+    fecha_str = time.strftime("%d/%m/%Y")
+
+    def _ins(conn):
+        cur = conn.cursor()
+        ensure_audio_tables(cur)
+        cur.execute(
+            "INSERT INTO audio_folders (correo, nombre, color, created_at) VALUES (?, ?, ?, ?)",
+            (correo, nombre, color, fecha_str)
+        )
+
+    try:
+        run_db(_ins)
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/audio_folders/update', methods=['POST'])
+def update_audio_folder():
+    data = request.get_json(silent=True) or {}
+    folder_id = data.get('id')
+    correo = (data.get('correo') or '').strip().lower()
+    nombre = (data.get('nombre') or '').strip()
+    color = (data.get('color') or '#b388ff').strip()
+
+    if not folder_id or not correo or not nombre:
+        return jsonify({"status": "error", "message": "Datos incompletos"})
+
+    def _upd(conn):
+        cur = conn.cursor()
+        ensure_audio_tables(cur)
+        cur.execute(
+            "UPDATE audio_folders SET nombre = ?, color = ? WHERE id = ? AND LOWER(correo) = LOWER(?)",
+            (nombre, color, folder_id, correo)
+        )
+
+    try:
+        run_db(_upd)
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/audio_folders/delete', methods=['POST'])
+def delete_audio_folder():
+    data = request.get_json(silent=True) or {}
+    folder_id = data.get('id')
+    correo = (data.get('correo') or '').strip().lower()
+
+    if not folder_id or not correo:
+        return jsonify({"status": "error", "message": "Datos incompletos"})
+
+    def _del(conn):
+        cur = conn.cursor()
+        ensure_audio_tables(cur)
+        cur.execute(
+            "UPDATE user_audios SET folder_id = NULL WHERE folder_id = ? AND LOWER(correo) = LOWER(?)",
+            (folder_id, correo)
+        )
+        cur.execute(
+            "DELETE FROM audio_folders WHERE id = ? AND LOWER(correo) = LOWER(?)",
+            (folder_id, correo)
+        )
+
+    try:
+        run_db(_del)
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+# --- GESTOR DE AUDIO Y ETIQUETAS ---
+@app.route('/api/user_audios/list', methods=['POST'])
+def list_user_audios():
+    data = request.get_json(silent=True) or {}
+    correo = (data.get('correo') or '').strip().lower()
+    if not correo:
+        return jsonify({"status": "error", "message": "Correo requerido"})
+
+    def _get(conn):
+        cur = conn.cursor()
+        ensure_audio_tables(cur)
+        cur.execute(
+            """SELECT id, folder_id, titulo, artista, album, genero, anio, comentarios,
+                      portada, audio_src, filename, mime_type, created_at
+               FROM user_audios WHERE LOWER(correo) = LOWER(?) ORDER BY id DESC""",
+            (correo,)
+        )
+        return fetch_all_dicts(cur)
+
+    try:
+        audios = run_db(_get)
+        return jsonify({"status": "success", "audios": audios})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/user_audios/upload', methods=['POST'])
+def upload_user_audio():
+    audio_file = request.files.get('audio')
+    correo = (request.form.get('correo') or '').strip().lower()
+
+    if not audio_file or not correo:
+        return jsonify({"status": "error", "message": "Selecciona un archivo de audio"})
+
+    raw_folder = (request.form.get('folder_id') or '').strip()
+    folder_id = int(raw_folder) if raw_folder.isdigit() else None
+
+    titulo = (request.form.get('titulo') or '').strip() or os.path.splitext(audio_file.filename or 'Audio')[0]
+    artista = (request.form.get('artista') or '').strip()
+    album = (request.form.get('album') or '').strip()
+    genero = (request.form.get('genero') or '').strip()
+    anio = (request.form.get('anio') or '').strip()
+    comentarios = (request.form.get('comentarios') or '').strip()
+    portada = (request.form.get('portada') or '').strip()
+
+    try:
+        raw_bytes = audio_file.read()
+        orig_name = audio_file.filename or 'audio.mp3'
+        ext = os.path.splitext(orig_name)[1].lower() or '.mp3'
+        mime = audio_file.mimetype or 'audio/mpeg'
+
+        if USE_TURSO:
+            if len(raw_bytes) > 3200 * 1024:
+                return jsonify({"status": "error", "message": "En modo nube Turso el audio debe pesar máximo 3.2 MB"})
+            audio_src = f"data:{mime};base64,{base64.b64encode(raw_bytes).decode('utf-8')}"
+        else:
+            safe_name = f"aud_{int(time.time() * 1000)}_{correo.replace('@', '_')}{ext}"
+            ruta = os.path.join(app.config['UPLOAD_FOLDER'], safe_name)
+            with open(ruta, 'wb') as f:
+                f.write(raw_bytes)
+            audio_src = safe_name
+
+        fecha_str = time.strftime("%d/%m/%Y %H:%M")
+
+        def _ins(conn):
+            cur = conn.cursor()
+            ensure_audio_tables(cur)
+            cur.execute(
+                """INSERT INTO user_audios
+                   (correo, folder_id, titulo, artista, album, genero, anio, comentarios,
+                    portada, audio_src, filename, mime_type, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (correo, folder_id, titulo, artista, album, genero, anio, comentarios,
+                 portada, audio_src, orig_name, mime, fecha_str)
+            )
+
+        run_db(_ins)
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/user_audios/update', methods=['POST'])
+def update_user_audio():
+    data = request.get_json(silent=True) or {}
+    audio_id = data.get('id')
+    correo = (data.get('correo') or '').strip().lower()
+
+    if not audio_id or not correo:
+        return jsonify({"status": "error", "message": "Datos incompletos"})
+
+    raw_folder = str(data.get('folder_id') or '').strip()
+    folder_id = int(raw_folder) if raw_folder.isdigit() else None
+    titulo = (data.get('titulo') or '').strip() or 'Sin título'
+    artista = (data.get('artista') or '').strip()
+    album = (data.get('album') or '').strip()
+    genero = (data.get('genero') or '').strip()
+    anio = (data.get('anio') or '').strip()
+    comentarios = (data.get('comentarios') or '').strip()
+    portada = (data.get('portada') or '').strip()
+
+    def _upd(conn):
+        cur = conn.cursor()
+        ensure_audio_tables(cur)
+        cur.execute(
+            """UPDATE user_audios
+               SET folder_id = ?, titulo = ?, artista = ?, album = ?, genero = ?,
+                   anio = ?, comentarios = ?, portada = ?
+               WHERE id = ? AND LOWER(correo) = LOWER(?)""",
+            (folder_id, titulo, artista, album, genero, anio, comentarios, portada, audio_id, correo)
+        )
+
+    try:
+        run_db(_upd)
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/user_audios/delete', methods=['POST'])
+def delete_user_audio():
+    data = request.get_json(silent=True) or {}
+    audio_id = data.get('id')
+    correo = (data.get('correo') or '').strip().lower()
+
+    if not audio_id or not correo:
+        return jsonify({"status": "error", "message": "Datos incompletos"})
+
+    def _del(conn):
+        cur = conn.cursor()
+        ensure_audio_tables(cur)
+        cur.execute(
+            "SELECT audio_src FROM user_audios WHERE id = ? AND LOWER(correo) = LOWER(?)",
+            (audio_id, correo)
+        )
+        row = cur.fetchone()
+        if row and row[0] and not str(row[0]).startswith('data:'):
+            ruta = os.path.join(app.config['UPLOAD_FOLDER'], row[0])
+            if os.path.exists(ruta):
+                try:
+                    os.remove(ruta)
+                except Exception:
+                    pass
+        cur.execute(
+            "DELETE FROM user_audios WHERE id = ? AND LOWER(correo) = LOWER(?)",
+            (audio_id, correo)
+        )
+
+    try:
+        run_db(_del)
         return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
