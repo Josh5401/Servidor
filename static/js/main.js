@@ -2,6 +2,19 @@ const SESSION_KEY = 'logic_system_session_v2';
 const INACTIVITY_LIMIT_MS = 10 * 60 * 1000; // 10 minutos
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024; // 100 MB máximo por archivo completo
 
+// Icono SVG de audio por defecto (reemplaza la silueta de persona en el panel de subida y reproductor)
+const AUDIO_DEFAULT_ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">' +
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0%" stop-color="#3b136e"/><stop offset="100%" stop-color="#8e44ad"/>' +
+    '</linearGradient></defs>' +
+    '<rect width="120" height="120" rx="18" fill="url(#g)"/>' +
+    '<path d="M46 78V38l36-8v40" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<circle cx="38" cy="80" r="10" fill="#ffffff"/>' +
+    '<circle cx="74" cy="72" r="10" fill="#ffffff"/>' +
+    '</svg>'
+);
+
 const app = {
     currentUser: null,
     lastView: 'authView',
@@ -43,12 +56,16 @@ const app = {
     currentAudioCoverData: '',
     currentPlayingAudio: null,
 
+    // Estado de YouTube y Comentarios
+    youtubeVideosCache: [],
+    feedbackCache: [],
+
     isAdmin() {
         return String(this.currentUser?.tipo || '').toLowerCase() === 'admin';
     },
 
-    mountAudioWorkspace(targetId) {
-        const ws = document.getElementById('sharedAudioWorkspace');
+    mountWorkspace(workspaceId, targetId) {
+        const ws = document.getElementById(workspaceId);
         const target = document.getElementById(targetId);
         if (ws && target && ws.parentElement !== target) {
             target.appendChild(ws);
@@ -56,10 +73,14 @@ const app = {
     },
 
     async init() {
-        console.log("Joshi Archive Beta 261412.1 Online");
+        console.log("Joshi Archive Beta 261412.2 Online");
         this.applyVersionColors();
         this.bindCropperEvents();
         this.bindActivityListeners();
+        const coverPrev = document.getElementById('audioCoverPreview');
+        if (coverPrev) coverPrev.src = AUDIO_DEFAULT_ICON;
+        const npCov = document.getElementById('npCover');
+        if (npCov) npCov.src = AUDIO_DEFAULT_ICON;
         await this.restoreSessionIfValid();
     },
 
@@ -225,6 +246,7 @@ const app = {
         this.currentUser = null;
         this.audioFoldersCache = [];
         this.userAudiosCache = [];
+        this.feedbackCache = [];
         this.currentPlayingAudio = null;
         if (this.pingTimer) clearInterval(this.pingTimer);
         if (this.usersRefreshTimer) clearInterval(this.usersRefreshTimer);
@@ -545,7 +567,7 @@ const app = {
             password,
             user_unico: apodo,
             cumpleanos,
-            fecha_nac: 'BETA 261412.1'
+            fecha_nac: 'BETA 261412.2'
         };
 
         try {
@@ -769,26 +791,220 @@ const app = {
     userTab(tab) {
         const tabs = {
             version: { btn: 'navVersion', sec: 'userSecVersion' },
+            about: { btn: 'navAbout', sec: 'userSecAbout' },
+            youtube: { btn: 'navYoutube', sec: 'userSecYoutube' },
             notes: { btn: 'navNotes', sec: 'userSecNotes' },
             images: { btn: 'navImages', sec: 'userSecImages' },
-            audio: { btn: 'navAudio', sec: 'userSecAudio' }
+            audio: { btn: 'navAudio', sec: 'userSecAudio' },
+            feedback: { btn: 'navFeedback', sec: 'userSecFeedback' }
         };
         if (!tabs[tab]) tab = 'version';
         this.activeUserTab = tab;
         this.saveSessionState(false);
 
         Object.values(tabs).forEach(t => {
-            document.getElementById(t.btn).classList.remove('active');
-            document.getElementById(t.sec).classList.add('hidden');
+            document.getElementById(t.btn)?.classList.remove('active');
+            document.getElementById(t.sec)?.classList.add('hidden');
         });
-        document.getElementById(tabs[tab].btn).classList.add('active');
-        document.getElementById(tabs[tab].sec).classList.remove('hidden');
+        document.getElementById(tabs[tab].btn)?.classList.add('active');
+        document.getElementById(tabs[tab].sec)?.classList.remove('hidden');
+
+        if (tab === 'youtube') this.loadYoutubeFeed(false);
         if (tab === 'notes') this.renderNotes();
         if (tab === 'images') this.loadUserImages();
         if (tab === 'audio') {
-            this.mountAudioWorkspace('userSecAudio');
+            this.mountWorkspace('sharedAudioWorkspace', 'userSecAudio');
             this.loadAudioWorkspace();
         }
+        if (tab === 'feedback') {
+            this.mountWorkspace('sharedFeedbackWorkspace', 'userSecFeedback');
+            this.loadFeedbackList();
+        }
+    },
+
+    /* --- MI CANAL DE YOUTUBE (@korean-studio01) --- */
+    async loadYoutubeFeed(force = false) {
+        const container = document.getElementById('youtubeVideosContainer');
+        if (!container) return;
+        if (!force && this.youtubeVideosCache.length > 0) {
+            this.renderYoutubeVideos();
+            return;
+        }
+        container.innerHTML = '<p class="images-empty-msg">Cargando últimos videos de @korean-studio01...</p>';
+
+        try {
+            const res = await this.postJson('/api/youtube_feed', { handle: '@korean-studio01' });
+            if (res.status === 'success' && Array.isArray(res.videos)) {
+                this.youtubeVideosCache = res.videos;
+                this.renderYoutubeVideos();
+            } else {
+                container.innerHTML = `<p class="images-empty-msg">No se pudieron obtener los videos automáticamente. <a href="https://www.youtube.com/@korean-studio01" target="_blank" style="color:#ff3b3b;">Ver canal en YouTube</a></p>`;
+            }
+        } catch (e) {
+            container.innerHTML = `<p class="images-empty-msg">Sin conexión al feed de YouTube. <a href="https://www.youtube.com/@korean-studio01" target="_blank" style="color:#ff3b3b;">Abrir @korean-studio01</a></p>`;
+        }
+    },
+
+    renderYoutubeVideos() {
+        const container = document.getElementById('youtubeVideosContainer');
+        if (!container) return;
+        if (this.youtubeVideosCache.length === 0) {
+            container.innerHTML = '<p class="images-empty-msg">Aún no hay videos públicos recientes en @korean-studio01.</p>';
+            return;
+        }
+        container.innerHTML = `<div class="yt-videos-grid">${this.youtubeVideosCache.map(v => `
+            <a href="${this.escapeHtml(v.url)}" target="_blank" rel="noopener noreferrer" class="yt-video-card">
+                <div class="yt-thumb-wrap">
+                    <img src="${this.escapeHtml(v.thumbnail)}" alt="Miniatura" loading="lazy">
+                    <span class="yt-play-badge">▶ VER EN YOUTUBE</span>
+                </div>
+                <div class="yt-card-body">
+                    <div class="yt-card-title">${this.escapeHtml(v.title || 'Video sin título')}</div>
+                    <div class="yt-card-date">${this.escapeHtml(v.published || '')}</div>
+                </div>
+            </a>
+        `).join('')}</div>`;
+    },
+
+    /* --- COMENTARIOS Y SUGERENCIAS (USUARIOS PUBLICAN, ADMIN RESPONDE UNO POR UNO) --- */
+    async loadFeedbackList() {
+        const container = document.getElementById('feedbackListContainer');
+        if (container && this.feedbackCache.length === 0) {
+            container.innerHTML = '<p class="images-empty-msg">Cargando comentarios y sugerencias...</p>';
+        }
+        try {
+            const res = await this.postJson('/api/feedback/list', { correo: this.currentUser?.correo || '' });
+            if (res.status === 'success') {
+                this.feedbackCache = res.items || [];
+                this.renderFeedbackList();
+            }
+        } catch (e) {}
+    },
+
+    async submitFeedback() {
+        if (!this.currentUser) return;
+        const categoria = document.getElementById('feedbackCategory')?.value || 'Sugerencia';
+        const mensaje = (document.getElementById('feedbackMessageInput')?.value || '').trim();
+        if (!mensaje) return alert("Escribe un comentario o sugerencia antes de publicar.");
+
+        const btn = document.getElementById('btnSendFeedback');
+        btn.disabled = true;
+        btn.innerText = "PUBLICANDO...";
+
+        try {
+            const res = await this.postJson('/api/feedback/create', {
+                correo: this.currentUser.correo,
+                categoria,
+                mensaje
+            });
+            if (res.status === 'success') {
+                document.getElementById('feedbackMessageInput').value = '';
+                await this.loadFeedbackList();
+            } else {
+                alert("Error: " + (res.message || "No se pudo publicar"));
+            }
+        } catch (e) {
+            alert("Error de conexión al publicar.");
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "PUBLICAR COMENTARIO";
+        }
+    },
+
+    async replyFeedbackItem(id) {
+        if (!this.isAdmin()) return;
+        const input = document.getElementById(`adminReplyInput_${id}`);
+        const respuesta = (input?.value || '').trim();
+        if (!respuesta) return alert("Escribe una respuesta para este comentario.");
+
+        try {
+            const res = await this.postJson('/api/feedback/reply', {
+                id,
+                correo: this.currentUser.correo,
+                admin_respuesta: respuesta
+            });
+            if (res.status === 'success') {
+                await this.loadFeedbackList();
+            } else {
+                alert("Error: " + (res.message || "No se pudo responder"));
+            }
+        } catch (e) {
+            alert("Error de conexión al guardar respuesta.");
+        }
+    },
+
+    async deleteFeedbackItem(id) {
+        if (!confirm("¿Eliminar este comentario?")) return;
+        try {
+            const res = await this.postJson('/api/feedback/delete', {
+                id,
+                correo: this.currentUser.correo
+            });
+            if (res.status === 'success') {
+                await this.loadFeedbackList();
+            } else {
+                alert("Error: " + (res.message || "No se pudo eliminar"));
+            }
+        } catch (e) {
+            alert("Error de conexión al eliminar.");
+        }
+    },
+
+    renderFeedbackList() {
+        const container = document.getElementById('feedbackListContainer');
+        if (!container) return;
+
+        if (this.feedbackCache.length === 0) {
+            container.innerHTML = '<p class="images-empty-msg">Aún no hay comentarios ni sugerencias. ¡Sé el primero en escribir!</p>';
+            return;
+        }
+
+        const adminMode = this.isAdmin();
+
+        container.innerHTML = this.feedbackCache.map(item => {
+            const isSug = String(item.categoria || '').toLowerCase() === 'sugerencia';
+            const pillClass = isSug ? 'pill-sugerencia' : 'pill-comentario';
+            const canDelete = adminMode || (this.currentUser && String(item.correo).toLowerCase() === String(this.currentUser.correo).toLowerCase());
+
+            const replyDisplay = item.admin_respuesta ? `
+                <div class="admin-reply-box">
+                    <div class="admin-reply-label">RESPUESTA DEL ADMINISTRADOR ${item.replied_at ? `• ${this.escapeHtml(item.replied_at)}` : ''}</div>
+                    <div class="admin-reply-text">${this.escapeHtml(item.admin_respuesta)}</div>
+                </div>
+            ` : '';
+
+            const adminReplyEditor = adminMode ? `
+                <div class="admin-reply-editor">
+                    <input type="text" id="adminReplyInput_${item.id}" class="admin-reply-input" placeholder="Responder individualmente a este comentario..." value="${this.escapeHtml(item.admin_respuesta || '')}">
+                    <button type="button" class="btn-aud btn-aud-play" onclick="app.replyFeedbackItem(${item.id})">${item.admin_respuesta ? 'ACTUALIZAR RESPUESTA' : 'RESPONDER'}</button>
+                </div>
+            ` : '';
+
+            const delBtn = canDelete
+                ? `<button type="button" class="btn-note-del" onclick="app.deleteFeedbackItem(${item.id})">ELIMINAR</button>`
+                : '';
+
+            return `
+                <div class="feedback-card">
+                    <div class="feedback-header">
+                        <div class="feedback-author">
+                            <img src="${this.photoUrl(item.foto)}" class="feedback-avatar">
+                            <div>
+                                <div class="feedback-author-name">${this.escapeHtml(item.nombre || 'Usuario')} <span style="color:var(--blue-light); font-family:monospace; font-size:0.8rem;">${item.user_unico ? '@' + this.escapeHtml(item.user_unico) : ''}</span></div>
+                                <div class="feedback-author-sub">${this.escapeHtml(item.created_at || '')}</div>
+                            </div>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <span class="feedback-type-pill ${pillClass}">${this.escapeHtml(item.categoria || 'Comentario').toUpperCase()}</span>
+                            ${delBtn}
+                        </div>
+                    </div>
+                    <div class="feedback-msg">${this.escapeHtml(item.mensaje)}</div>
+                    ${replyDisplay}
+                    ${adminReplyEditor}
+                </div>
+            `;
+        }).join('');
     },
 
     /* --- GESTOR DE AUDIO COMPARTIDO (ADMIN GESTIONA, TODOS REPRODUCEN Y DESCARGAN) --- */
@@ -981,10 +1197,11 @@ const app = {
         document.getElementById('audioFileInput').value = '';
         document.getElementById('audioCoverInput').value = '';
         this.currentAudioCoverData = '';
-        document.getElementById('audioCoverPreview').src = '/uploads/default.png';
+        document.getElementById('audioCoverPreview').src = AUDIO_DEFAULT_ICON;
 
-        ['audioTagTitulo', 'audioTagArtista', 'audioTagAlbum', 'audioTagGenero', 'audioTagAnio', 'audioTagComentarios'].forEach(id => {
-            document.getElementById(id).value = '';
+        ['audioTagDisco', 'audioTagPista', 'audioTagTitulo', 'audioTagArtista', 'audioTagProductor', 'audioTagAlbum', 'audioTagGenero', 'audioTagAnio', 'audioTagComentarios'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
         });
 
         const defaultFolder = (this.selectedFolderFilter !== 'all' && this.selectedFolderFilter !== 'none')
@@ -1005,11 +1222,14 @@ const app = {
         document.getElementById('audioCoverInput').value = '';
 
         this.currentAudioCoverData = item.portada || '';
-        document.getElementById('audioCoverPreview').src = item.portada ? this.photoUrl(item.portada) : '/uploads/default.png';
+        document.getElementById('audioCoverPreview').src = item.portada ? this.photoUrl(item.portada) : AUDIO_DEFAULT_ICON;
 
         this.populateFolderSelect(item.folder_id || '');
+        document.getElementById('audioTagDisco').value = item.num_disco || '';
+        document.getElementById('audioTagPista').value = item.num_cancion || '';
         document.getElementById('audioTagTitulo').value = item.titulo || '';
         document.getElementById('audioTagArtista').value = item.artista || '';
+        document.getElementById('audioTagProductor').value = item.productor || '';
         document.getElementById('audioTagAlbum').value = item.album || '';
         document.getElementById('audioTagGenero').value = item.genero || '';
         document.getElementById('audioTagAnio').value = item.anio || '';
@@ -1034,7 +1254,7 @@ const app = {
 
     clearAudioCover() {
         this.currentAudioCoverData = '';
-        document.getElementById('audioCoverPreview').src = '/uploads/default.png';
+        document.getElementById('audioCoverPreview').src = AUDIO_DEFAULT_ICON;
         const inp = document.getElementById('audioCoverInput');
         if (inp) inp.value = '';
     },
@@ -1055,8 +1275,11 @@ const app = {
 
         try {
             const meta = await this.extractEmbeddedAudioMetadata(file);
+            if (meta.disco) document.getElementById('audioTagDisco').value = meta.disco;
+            if (meta.pista) document.getElementById('audioTagPista').value = meta.pista;
             if (meta.titulo) document.getElementById('audioTagTitulo').value = meta.titulo;
             if (meta.artista) document.getElementById('audioTagArtista').value = meta.artista;
+            if (meta.productor) document.getElementById('audioTagProductor').value = meta.productor;
             if (meta.album) document.getElementById('audioTagAlbum').value = meta.album;
             if (meta.genero) document.getElementById('audioTagGenero').value = meta.genero;
             if (meta.anio) document.getElementById('audioTagAnio').value = meta.anio;
@@ -1074,8 +1297,13 @@ const app = {
         }
     },
 
+    parseTrackNumberStr(raw) {
+        const m = String(raw || '').match(/\d+/);
+        return m ? String(parseInt(m[0], 10)) : '';
+    },
+
     async extractEmbeddedAudioMetadata(file) {
-        const meta = { titulo: '', artista: '', album: '', genero: '', anio: '', comentarios: '', coverBlob: null };
+        const meta = { disco: '', pista: '', titulo: '', artista: '', productor: '', album: '', genero: '', anio: '', comentarios: '', coverBlob: null };
         const sliceSize = Math.min(file.size, 2.5 * 1024 * 1024);
         const buf = await file.slice(0, sliceSize).arrayBuffer();
         const bytes = new Uint8Array(buf);
@@ -1119,8 +1347,12 @@ const app = {
 
                 if (frameId === 'TIT2') meta.titulo = decodeText(frameBytes[0], frameBytes.slice(1));
                 else if (frameId === 'TPE1') meta.artista = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if (frameId === 'TPE2' && !meta.productor) meta.productor = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if (frameId === 'TCOM' || frameId === 'TIPL' || frameId === 'IPLS') meta.productor = decodeText(frameBytes[0], frameBytes.slice(1));
                 else if (frameId === 'TALB') meta.album = decodeText(frameBytes[0], frameBytes.slice(1));
                 else if (frameId === 'TCON') meta.genero = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if (frameId === 'TRCK') meta.pista = this.parseTrackNumberStr(decodeText(frameBytes[0], frameBytes.slice(1)));
+                else if (frameId === 'TPOS') meta.disco = this.parseTrackNumberStr(decodeText(frameBytes[0], frameBytes.slice(1)));
                 else if (frameId === 'TYER' || frameId === 'TDRC') meta.anio = decodeText(frameBytes[0], frameBytes.slice(1)).slice(0, 4);
                 else if (frameId === 'APIC' && !meta.coverBlob && frameBytes.length > 10) {
                     const enc = frameBytes[0];
@@ -1176,8 +1408,11 @@ const app = {
                                 const v = entry.slice(eq + 1).trim();
                                 if (k === 'TITLE') meta.titulo = v;
                                 else if (k === 'ARTIST') meta.artista = v;
+                                else if (k === 'PRODUCER' || k === 'COMPOSER') meta.productor = v;
                                 else if (k === 'ALBUM') meta.album = v;
                                 else if (k === 'GENRE') meta.genero = v;
+                                else if (k === 'TRACKNUMBER') meta.pista = this.parseTrackNumberStr(v);
+                                else if (k === 'DISCNUMBER') meta.disco = this.parseTrackNumberStr(v);
                                 else if (k === 'DATE' || k === 'YEAR') meta.anio = v.slice(0, 4);
                                 else if (k === 'COMMENT') meta.comentarios = v;
                             }
@@ -1211,8 +1446,11 @@ const app = {
         if (!this.isAdmin()) return alert("Solo el administrador puede subir o editar audios.");
         const audioId = document.getElementById('editAudioId').value;
         const folderId = document.getElementById('audioFolderSelect').value;
+        const numDisco = document.getElementById('audioTagDisco').value.trim();
+        const numCancion = document.getElementById('audioTagPista').value.trim();
         const titulo = document.getElementById('audioTagTitulo').value.trim();
         const artista = document.getElementById('audioTagArtista').value.trim();
+        const productor = document.getElementById('audioTagProductor').value.trim();
         const album = document.getElementById('audioTagAlbum').value.trim();
         const genero = document.getElementById('audioTagGenero').value.trim();
         const anio = document.getElementById('audioTagAnio').value.trim();
@@ -1228,8 +1466,11 @@ const app = {
                     id: audioId,
                     correo: this.currentUser.correo,
                     folder_id: folderId,
+                    num_disco: numDisco,
+                    num_cancion: numCancion,
                     titulo,
                     artista,
+                    productor,
                     album,
                     genero,
                     anio,
@@ -1293,8 +1534,11 @@ const app = {
                         correo: this.currentUser.correo,
                         audio_url: audioUrl,
                         folder_id: folderId,
+                        num_disco: numDisco,
+                        num_cancion: numCancion,
                         titulo,
                         artista,
+                        productor,
                         album,
                         genero,
                         anio,
@@ -1318,8 +1562,11 @@ const app = {
                         correo: this.currentUser.correo,
                         audio_url: prep.public_url,
                         folder_id: folderId,
+                        num_disco: numDisco,
+                        num_cancion: numCancion,
                         titulo,
                         artista,
+                        productor,
                         album,
                         genero,
                         anio,
@@ -1334,8 +1581,11 @@ const app = {
                     fd.append('audio', file);
                     fd.append('correo', this.currentUser.correo);
                     fd.append('folder_id', folderId);
+                    fd.append('num_disco', numDisco);
+                    fd.append('num_cancion', numCancion);
                     fd.append('titulo', titulo);
                     fd.append('artista', artista);
+                    fd.append('productor', productor);
                     fd.append('album', album);
                     fd.append('genero', genero);
                     fd.append('anio', anio);
@@ -1364,6 +1614,33 @@ const app = {
         }
     },
 
+    sortAudiosByDiscAndTrack(list) {
+        return [...list].sort((a, b) => {
+            const discA = parseInt(a.num_disco, 10);
+            const discB = parseInt(b.num_disco, 10);
+            const trackA = parseInt(a.num_cancion, 10);
+            const trackB = parseInt(b.num_cancion, 10);
+
+            const hasNumA = !isNaN(discA) || !isNaN(trackA);
+            const hasNumB = !isNaN(discB) || !isNaN(trackB);
+
+            if (hasNumA && !hasNumB) return -1;
+            if (!hasNumA && hasNumB) return 1;
+
+            if (hasNumA && hasNumB) {
+                const dA = isNaN(discA) ? 1 : discA;
+                const dB = isNaN(discB) ? 1 : discB;
+                if (dA !== dB) return dA - dB;
+
+                const tA = isNaN(trackA) ? 999999 : trackA;
+                const tB = isNaN(trackB) ? 999999 : trackB;
+                if (tA !== tB) return tA - tB;
+            }
+
+            return (parseInt(a.id, 10) || 0) - (parseInt(b.id, 10) || 0);
+        });
+    },
+
     renderUserAudios() {
         const container = document.getElementById('audiosListContainer');
         const badge = document.getElementById('audioCountBadge');
@@ -1377,6 +1654,8 @@ const app = {
         } else if (this.selectedFolderFilter !== 'all') {
             list = list.filter(a => String(a.folder_id) === String(this.selectedFolderFilter));
         }
+
+        list = this.sortAudiosByDiscAndTrack(list);
 
         if (badge) badge.innerText = `${list.length} ${list.length === 1 ? 'pista' : 'pistas'}`;
 
@@ -1394,12 +1673,27 @@ const app = {
                 ? `<span class="audio-folder-pill" style="color:${borderColor}; border-color:${borderColor}; background:rgba(255,255,255,0.05);">${this.escapeHtml(folder.nombre)}</span>`
                 : '';
 
+            const discNum = parseInt(a.num_disco, 10);
+            const trackNum = parseInt(a.num_cancion, 10);
+            let leftIndexBadge = '';
+            if (!isNaN(discNum) || !isNaN(trackNum)) {
+                const discLabel = !isNaN(discNum) ? `DISCO ${discNum}` : 'PISTA';
+                const trackLabel = !isNaN(trackNum) ? `#${String(trackNum).padStart(2, '0')}` : '—';
+                leftIndexBadge = `
+                    <div class="audio-track-badge" style="border-color:${borderColor};">
+                        <span class="audio-disc-num">${discLabel}</span>
+                        <span class="audio-track-num" style="color:${borderColor};">${trackLabel}</span>
+                    </div>
+                `;
+            }
+
             const coverHtml = a.portada
                 ? `<img src="${this.photoUrl(a.portada)}" class="audio-cover-img" alt="Portada">`
-                : `<div class="audio-cover-fallback" style="color:${borderColor};">♪</div>`;
+                : `<div class="audio-cover-fallback" style="color:${borderColor};">♫</div>`;
 
             const tagsParts = [
                 a.artista ? `Artista: ${this.escapeHtml(a.artista)}` : '',
+                a.productor ? `Productor: ${this.escapeHtml(a.productor)}` : '',
                 a.album ? `Álbum: ${this.escapeHtml(a.album)}` : '',
                 a.genero ? `Género: ${this.escapeHtml(a.genero)}` : '',
                 a.anio ? `Año: ${this.escapeHtml(a.anio)}` : ''
@@ -1415,6 +1709,7 @@ const app = {
 
             return `
                 <div class="audio-card" style="border-left-color:${borderColor};">
+                    ${leftIndexBadge}
                     <div class="audio-cover-wrap" style="border-color:${borderColor};" onclick="app.playUserAudio(${a.id})" title="Reproducir">
                         ${coverHtml}
                     </div>
@@ -1437,7 +1732,7 @@ const app = {
     },
 
     updateNowPlayingVisuals(item) {
-        document.getElementById('npCover').src = item.portada ? this.photoUrl(item.portada) : '/uploads/default.png';
+        document.getElementById('npCover').src = item.portada ? this.photoUrl(item.portada) : AUDIO_DEFAULT_ICON;
         document.getElementById('npTitle').innerText = item.titulo || 'Sin título';
         const sub = [item.artista || 'Artista desconocido', item.album || ''].filter(Boolean).join(' • ');
         document.getElementById('npSub').innerText = sub;
@@ -1715,10 +2010,12 @@ const app = {
         const editorBox = document.getElementById('codeEditorContainer');
         const usersBox = document.getElementById('usersListContainer');
         const audioBox = document.getElementById('adminAudioContainer');
+        const feedbackBox = document.getElementById('adminFeedbackContainer');
 
         editorBox.classList.add('hidden');
         usersBox.classList.add('hidden');
         audioBox.classList.add('hidden');
+        feedbackBox?.classList.add('hidden');
 
         if (file !== 'users' && this.usersRefreshTimer) {
             clearInterval(this.usersRefreshTimer);
@@ -1739,8 +2036,15 @@ const app = {
 
         if (file === 'audio') {
             audioBox.classList.remove('hidden');
-            this.mountAudioWorkspace('adminAudioContainer');
+            this.mountWorkspace('sharedAudioWorkspace', 'adminAudioContainer');
             await this.loadAudioWorkspace();
+            return;
+        }
+
+        if (file === 'feedback') {
+            feedbackBox.classList.remove('hidden');
+            this.mountWorkspace('sharedFeedbackWorkspace', 'adminFeedbackContainer');
+            await this.loadFeedbackList();
             return;
         }
 
@@ -1829,7 +2133,7 @@ const app = {
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${statusHtml}</td>
-                    <td>${this.escapeHtml(u.fecha_nac || 'BETA 261412.1')}${cumpleText}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'BETA 261412.2')}${cumpleText}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
@@ -1865,7 +2169,7 @@ const app = {
 
     async save() {
         const file = document.getElementById('fileSel').value;
-        if (file === 'users' || file === 'audio') return;
+        if (file === 'users' || file === 'audio' || file === 'feedback') return;
         const content = document.getElementById('editor').value;
         const res = await this.postJson('/api/admin/save_file', { file, content });
         if (res.status === 'success') {
