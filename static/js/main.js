@@ -43,6 +43,18 @@ const app = {
     currentAudioCoverData: '',
     currentPlayingAudio: null,
 
+    isAdmin() {
+        return String(this.currentUser?.tipo || '').toLowerCase() === 'admin';
+    },
+
+    mountAudioWorkspace(targetId) {
+        const ws = document.getElementById('sharedAudioWorkspace');
+        const target = document.getElementById(targetId);
+        if (ws && target && ws.parentElement !== target) {
+            target.appendChild(ws);
+        }
+    },
+
     async init() {
         console.log("Joshi Archive Beta 261412.1 Online");
         this.applyVersionColors();
@@ -211,12 +223,16 @@ const app = {
     logout(reason = 'manual') {
         this.clearSessionState();
         this.currentUser = null;
+        this.audioFoldersCache = [];
+        this.userAudiosCache = [];
+        this.currentPlayingAudio = null;
         if (this.pingTimer) clearInterval(this.pingTimer);
         if (this.usersRefreshTimer) clearInterval(this.usersRefreshTimer);
         if (this.inactivityTimer) clearInterval(this.inactivityTimer);
 
         const player = document.getElementById('mainAudioPlayer');
         if (player) { player.pause(); player.src = ''; }
+        document.getElementById('nowPlayingBar')?.classList.add('hidden');
 
         ['settingsView', 'adminView', 'userPanelView', 'topIcon', 'avatarCropperModal', 'imageLightbox', 'folderModal', 'audioModal'].forEach(id => {
             document.getElementById(id)?.classList.add('hidden');
@@ -769,12 +785,18 @@ const app = {
         document.getElementById(tabs[tab].sec).classList.remove('hidden');
         if (tab === 'notes') this.renderNotes();
         if (tab === 'images') this.loadUserImages();
-        if (tab === 'audio') this.loadAudioWorkspace();
+        if (tab === 'audio') {
+            this.mountAudioWorkspace('userSecAudio');
+            this.loadAudioWorkspace();
+        }
     },
 
-    /* --- GESTOR DE AUDIO COMPLETO (HASTA 100 MB SIN FRAGMENTOS) --- */
+    /* --- GESTOR DE AUDIO COMPARTIDO (ADMIN GESTIONA, TODOS REPRODUCEN Y DESCARGAN) --- */
     async loadAudioWorkspace() {
         if (!this.currentUser) return;
+        const topActions = document.getElementById('audioAdminTopActions');
+        if (topActions) topActions.classList.toggle('hidden', !this.isAdmin());
+
         await Promise.all([this.loadAudioFolders(), this.loadUserAudios()]);
         this.renderAudioFolders();
         this.renderUserAudios();
@@ -806,6 +828,7 @@ const app = {
         const bar = document.getElementById('audioFoldersBar');
         if (!bar) return;
 
+        const adminMode = this.isAdmin();
         const allActive = this.selectedFolderFilter === 'all' ? 'active' : '';
         const noneActive = this.selectedFolderFilter === 'none' ? 'active' : '';
 
@@ -824,11 +847,14 @@ const app = {
             const isSel = String(this.selectedFolderFilter) === String(f.id);
             const color = this.escapeHtml(f.color || '#b388ff');
             const count = this.userAudiosCache.filter(a => String(a.folder_id) === String(f.id)).length;
+            const editBtnHtml = adminMode
+                ? `<button type="button" class="folder-mini-edit" title="Editar carpeta" onclick="event.stopPropagation(); app.openFolderModal(${f.id})">✎</button>`
+                : '';
             return `
                 <div class="folder-chip ${isSel ? 'active' : ''}" style="border-color:${color};" onclick="app.selectAudioFolder(${f.id})">
                     <span class="folder-dot" style="background:${color}; box-shadow:0 0 6px ${color};"></span>
                     <span>${this.escapeHtml(f.nombre)} (${count})</span>
-                    <button type="button" class="folder-mini-edit" title="Editar carpeta" onclick="event.stopPropagation(); app.openFolderModal(${f.id})">✎</button>
+                    ${editBtnHtml}
                 </div>
             `;
         }).join('');
@@ -843,6 +869,7 @@ const app = {
     },
 
     openFolderModal(folderId = null) {
+        if (!this.isAdmin()) return;
         const modal = document.getElementById('folderModal');
         const titleEl = document.getElementById('folderModalTitle');
         const idInput = document.getElementById('editFolderId');
@@ -883,6 +910,7 @@ const app = {
     },
 
     async saveFolder() {
+        if (!this.isAdmin()) return alert("Solo el administrador puede gestionar carpetas.");
         const folderId = document.getElementById('editFolderId').value;
         const nombre = document.getElementById('folderNameInput').value.trim();
         if (!nombre) return alert("Escribe un nombre para la carpeta.");
@@ -908,6 +936,7 @@ const app = {
     },
 
     async deleteFolder() {
+        if (!this.isAdmin()) return alert("Solo el administrador puede eliminar carpetas.");
         const folderId = document.getElementById('editFolderId').value;
         if (!folderId) return;
         if (!confirm("¿Eliminar esta carpeta? Los audios que tenía pasarán a 'Sin carpeta'.")) return;
@@ -944,6 +973,7 @@ const app = {
     },
 
     openAudioUploadModal() {
+        if (!this.isAdmin()) return;
         document.getElementById('audioModalTitle').innerText = "SUBIR AUDIO (MÁX. 100 MB)";
         document.getElementById('btnSaveAudioModal').innerText = "SUBIR Y GUARDAR";
         document.getElementById('editAudioId').value = '';
@@ -964,6 +994,7 @@ const app = {
     },
 
     openEditAudioModal(audioId) {
+        if (!this.isAdmin()) return;
         const item = this.userAudiosCache.find(a => String(a.id) === String(audioId));
         if (!item) return;
 
@@ -1177,6 +1208,7 @@ const app = {
     },
 
     async saveAudioModal() {
+        if (!this.isAdmin()) return alert("Solo el administrador puede subir o editar audios.");
         const audioId = document.getElementById('editAudioId').value;
         const folderId = document.getElementById('audioFolderSelect').value;
         const titulo = document.getElementById('audioTagTitulo').value.trim();
@@ -1337,6 +1369,8 @@ const app = {
         const badge = document.getElementById('audioCountBadge');
         if (!container) return;
 
+        const adminMode = this.isAdmin();
+
         let list = this.userAudiosCache;
         if (this.selectedFolderFilter === 'none') {
             list = list.filter(a => !a.folder_id);
@@ -1347,7 +1381,9 @@ const app = {
         if (badge) badge.innerText = `${list.length} ${list.length === 1 ? 'pista' : 'pistas'}`;
 
         if (list.length === 0) {
-            container.innerHTML = '<p class="images-empty-msg">No hay audios en esta carpeta. Presiona "+ SUBIR AUDIO" para añadir uno (máx. 100 MB).</p>';
+            container.innerHTML = adminMode
+                ? '<p class="images-empty-msg">No hay audios en esta carpeta. Presiona "+ SUBIR AUDIO" para añadir uno (máx. 100 MB).</p>'
+                : '<p class="images-empty-msg">Aún no hay audios disponibles en esta carpeta.</p>';
             return;
         }
 
@@ -1372,6 +1408,11 @@ const app = {
             const tagsLine = tagsParts.length > 0 ? tagsParts.join(' • ') : 'Sin etiquetas adicionales';
             const commentLine = a.comentarios ? `<div class="audio-comment-line">${this.escapeHtml(a.comentarios)}</div>` : '';
 
+            const adminButtonsHtml = adminMode ? `
+                <button type="button" class="btn-aud btn-aud-edit" onclick="app.openEditAudioModal(${a.id})">ETIQUETAS</button>
+                <button type="button" class="btn-aud btn-aud-del" onclick="app.deleteUserAudio(${a.id})">ELIMINAR</button>
+            ` : '';
+
             return `
                 <div class="audio-card" style="border-left-color:${borderColor};">
                     <div class="audio-cover-wrap" style="border-color:${borderColor};" onclick="app.playUserAudio(${a.id})" title="Reproducir">
@@ -1388,8 +1429,7 @@ const app = {
                     <div class="audio-actions-col">
                         <button type="button" class="btn-aud btn-aud-play" onclick="app.playUserAudio(${a.id})">▶ REPRODUCIR</button>
                         <button type="button" class="btn-aud btn-aud-dl" onclick="app.downloadUserAudio(${a.id})">DESCARGAR</button>
-                        <button type="button" class="btn-aud btn-aud-edit" onclick="app.openEditAudioModal(${a.id})">ETIQUETAS</button>
-                        <button type="button" class="btn-aud btn-aud-del" onclick="app.deleteUserAudio(${a.id})">ELIMINAR</button>
+                        ${adminButtonsHtml}
                     </div>
                 </div>
             `;
@@ -1457,7 +1497,8 @@ const app = {
     },
 
     async deleteUserAudio(audioId) {
-        if (!confirm("¿Eliminar este audio permanentemente?")) return;
+        if (!this.isAdmin()) return alert("Solo el administrador puede eliminar audios.");
+        if (!confirm("¿Eliminar este audio permanentemente para todos los usuarios?")) return;
         try {
             const res = await this.postJson('/api/user_audios/delete', {
                 id: audioId,
@@ -1673,9 +1714,18 @@ const app = {
         const file = document.getElementById('fileSel').value;
         const editorBox = document.getElementById('codeEditorContainer');
         const usersBox = document.getElementById('usersListContainer');
+        const audioBox = document.getElementById('adminAudioContainer');
+
+        editorBox.classList.add('hidden');
+        usersBox.classList.add('hidden');
+        audioBox.classList.add('hidden');
+
+        if (file !== 'users' && this.usersRefreshTimer) {
+            clearInterval(this.usersRefreshTimer);
+            this.usersRefreshTimer = null;
+        }
 
         if (file === 'users') {
-            editorBox.classList.add('hidden');
             usersBox.classList.remove('hidden');
             await this.loadUsers();
             if (this.usersRefreshTimer) clearInterval(this.usersRefreshTimer);
@@ -1687,13 +1737,14 @@ const app = {
             return;
         }
 
-        if (this.usersRefreshTimer) {
-            clearInterval(this.usersRefreshTimer);
-            this.usersRefreshTimer = null;
+        if (file === 'audio') {
+            audioBox.classList.remove('hidden');
+            this.mountAudioWorkspace('adminAudioContainer');
+            await this.loadAudioWorkspace();
+            return;
         }
-        usersBox.classList.add('hidden');
-        editorBox.classList.remove('hidden');
 
+        editorBox.classList.remove('hidden');
         const res = await this.postJson('/api/admin/load_file', { file });
         if (res.status === 'success') document.getElementById('editor').value = res.content;
     },
@@ -1814,7 +1865,7 @@ const app = {
 
     async save() {
         const file = document.getElementById('fileSel').value;
-        if (file === 'users') return;
+        if (file === 'users' || file === 'audio') return;
         const content = document.getElementById('editor').value;
         const res = await this.postJson('/api/admin/save_file', { file, content });
         if (res.status === 'success') {
