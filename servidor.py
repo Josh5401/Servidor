@@ -15,8 +15,8 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
 
-MAX_AUDIO_BYTES = 60 * 1024 * 1024  # 60 MB máximo por archivo completo
-app.config['MAX_CONTENT_LENGTH'] = 65 * 1024 * 1024
+MAX_AUDIO_BYTES = 100 * 1024 * 1024  # 100 MB máximo por archivo completo
+app.config['MAX_CONTENT_LENGTH'] = 105 * 1024 * 1024
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IS_VERCEL = os.environ.get('VERCEL') == '1'
@@ -90,7 +90,7 @@ class TursoHTTPCursor:
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "LogicSystem/261412"
+                "User-Agent": "JoshiArchive/261412.1"
             },
             method="POST"
         )
@@ -331,7 +331,7 @@ def push_to_github(repo_path, content, token):
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
-        "User-Agent": "LogicSystem-Admin"
+        "User-Agent": "JoshiArchive-Admin"
     }
     req_get = urllib.request.Request(api_url, headers=headers)
     with urllib.request.urlopen(req_get) as resp:
@@ -405,7 +405,7 @@ def init_db():
             hash_pass = generate_password_hash('123095', method='pbkdf2:sha256')
             cur.execute('''
                 INSERT INTO usuarios (nombre, correo, password, rango, user_unico, fecha_nac)
-                VALUES ('Admin Logic', ?, ?, 'Admin', 'Avion18', 'BETA 261412')
+                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'BETA 261412.1')
             ''', (mi_correo, hash_pass))
 
     try:
@@ -442,7 +442,7 @@ def get_upload(filename):
         return send_from_directory(os.path.join(BASE_DIR, 'static', 'uploads'), filename)
 
     svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-        <rect width="100" height="100" fill="#1a2a6c"/>
+        <rect width="100" height="100" fill="#6b0000"/>
         <circle cx="50" cy="38" r="18" fill="#ffffff"/>
         <path d="M20 88 C20 65, 80 65, 80 88" fill="#ffffff"/>
     </svg>'''
@@ -479,7 +479,7 @@ def register():
             nombre,
             correo,
             hash_pass,
-            data.get('fecha_nac', 'BETA 261412'),
+            data.get('fecha_nac', 'BETA 261412.1'),
             apodo,
             cumpleanos,
             now_str,
@@ -804,7 +804,7 @@ def delete_audio_folder():
         return jsonify({"status": "error", "message": str(e)})
 
 
-# --- GESTOR DE AUDIO COMPLETO (HASTA 60 MB SIN FRAGMENTOS) ---
+# --- GESTOR DE AUDIO COMPLETO (HASTA 100 MB SIN FRAGMENTOS) ---
 @app.route('/api/user_audios/list', methods=['POST'])
 def list_user_audios():
     data = request.get_json(silent=True) or {}
@@ -844,16 +844,16 @@ def prepare_audio_upload():
         return jsonify({"status": "error", "message": "El archivo de audio está vacío"})
     if file_size > MAX_AUDIO_BYTES:
         mb = round(file_size / (1024 * 1024), 1)
-        return jsonify({"status": "error", "message": f"El audio pesa {mb} MB y supera el límite máximo de 60 MB."})
+        return jsonify({"status": "error", "message": f"El audio pesa {mb} MB y supera el límite máximo de 100 MB."})
 
-    # 1. Cloudinary (subida directa completa de hasta 60 MB sin pasar por Vercel)
+    # 1. Cloudinary (subida directa completa de hasta 100 MB sin pasar por Vercel)
     cld_cloud = (os.environ.get('CLOUDINARY_CLOUD_NAME') or '').strip()
     cld_key = (os.environ.get('CLOUDINARY_API_KEY') or '').strip()
     cld_secret = (os.environ.get('CLOUDINARY_API_SECRET') or '').strip()
 
     if cld_cloud and cld_key and cld_secret:
         timestamp = str(int(time.time()))
-        folder = 'logic_system_audios'
+        folder = 'joshi_archive_audios'
         to_sign = f"folder={folder}&timestamp={timestamp}{cld_secret}"
         signature = hashlib.sha1(to_sign.encode('utf-8')).hexdigest()
         return jsonify({
@@ -898,7 +898,7 @@ def prepare_audio_upload():
         "status": "error",
         "message": (
             "Vercel bloquea archivos mayores a 4.5 MB en su servidor. "
-            "Para subir audios completos de hasta 60 MB, agrega en Vercel "
+            "Para subir audios completos de hasta 100 MB, agrega en Vercel "
             "(Settings -> Environment Variables): CLOUDINARY_CLOUD_NAME, "
             "CLOUDINARY_API_KEY y CLOUDINARY_API_SECRET."
         )
@@ -956,7 +956,7 @@ def upload_user_audio_direct():
 
     raw_bytes = audio_file.read()
     if len(raw_bytes) > MAX_AUDIO_BYTES:
-        return jsonify({"status": "error", "message": "El audio supera el límite máximo de 60 MB."})
+        return jsonify({"status": "error", "message": "El audio supera el límite máximo de 100 MB."})
 
     raw_folder = (request.form.get('folder_id') or '').strip()
     folder_id = int(raw_folder) if raw_folder.isdigit() else None
