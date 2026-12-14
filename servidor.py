@@ -83,7 +83,7 @@ class TursoHTTPCursor:
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "LogicSystem/3.1"
+                "User-Agent": "LogicSystem/2.0-Official"
             },
             method="POST"
         )
@@ -212,7 +212,7 @@ def touch_presence(cur, correo, is_init=False):
     prev_seen = int(row[0]) if row[0] and str(row[0]).isdigit() else 0
     sess_start = int(row[1]) if row[1] and str(row[1]).isdigit() else 0
 
-    if is_init or prev_seen == 0 or sess_start == 0 or (now - prev_seen) > 180:
+    if is_init or prev_seen == 0 or sess_start == 0 or (now - prev_seen) > 600:
         sess_start = now
         mins = 0
     else:
@@ -321,7 +321,7 @@ def init_db():
             hash_pass = generate_password_hash('123095', method='pbkdf2:sha256')
             cur.execute('''
                 INSERT INTO usuarios (nombre, correo, password, rango, user_unico, fecha_nac)
-                VALUES ('Admin Logic', ?, ?, 'Admin', 'Avion18', 'B3.1')
+                VALUES ('Admin Logic', ?, ?, 'Admin', 'Avion18', 'OFICIAL 2')
             ''', (mi_correo, hash_pass))
 
     try:
@@ -395,7 +395,7 @@ def register():
             nombre,
             correo,
             hash_pass,
-            data.get('fecha_nac', 'B3.1'),
+            data.get('fecha_nac', 'OFICIAL 2'),
             apodo,
             cumpleanos,
             now_str,
