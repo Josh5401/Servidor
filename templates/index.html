@@ -189,4 +189,218 @@
             <!-- BIENVENIDA TRAS REGISTRO -->
             <div id="welcomeBox" class="glass-panel hidden" style="max-width:480px; margin:auto;">
                 <h2 style="text-align:center; color:var(--blue-light);">BIENVENIDO</h2>
-                <p id="welcomeMsg" style="text-align:center; font-size:1.8
+                <p id="welcomeMsg" style="text-align:center; font-size:1.8rem; margin:25px 0;"></p>
+                <button class="btn-animated" onclick="app.login(true)">ENTRAR</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PANEL DE AJUSTES (ADMIN Y USUARIO) -->
+    <div id="settingsView" class="settings-overlay hidden">
+        <!-- VISTA PRINCIPAL DE AJUSTES -->
+        <div id="settingsMainView" class="settings-container">
+            <div class="settings-left">
+                <img id="setFoto" src="" class="profile-pic-big" onclick="app.openEditProfile()" title="Editar perfil">
+                <h2 id="setNombre" style="font-size:1.8rem;">Usuario</h2>
+                <p id="setApodo" class="profile-meta" style="color:var(--blue-light);">@usuario</p>
+                <p id="setCumple" class="profile-meta">Cumpleaños: Sin asignar</p>
+                <p id="setUserRank" style="color:var(--blue-light); margin-top:8px; letter-spacing:1px;">RANGO</p>
+            </div>
+            <div class="settings-right">
+                <button class="btn-animated" onclick="app.openEditProfile()">EDITAR PERFIL</button>
+                <button class="btn-animated" style="background:var(--danger);" onclick="location.reload()">CERRAR SESIÓN</button>
+                <button class="btn-animated" style="background:none; border:1px solid #444;" onclick="app.view('back')">REGRESAR</button>
+            </div>
+        </div>
+
+        <!-- SUBPANEL DE EDICIÓN DE PERFIL -->
+        <div id="settingsEditView" class="edit-panel-box hidden">
+            <h2 class="edit-title">EDITAR PERFIL — B3.1</h2>
+
+            <div class="edit-avatar-wrap">
+                <img id="editFotoPreview" src="" class="edit-avatar-preview" onclick="document.getElementById('editFotoInput').click()">
+                <input type="file" id="editFotoInput" accept="image/*" class="hidden" onchange="app.previewEditPhoto(this.files[0])">
+                <button type="button" class="edit-avatar-btn" onclick="document.getElementById('editFotoInput').click()">CAMBIAR FOTO DE PERFIL</button>
+            </div>
+
+            <label class="edit-field-label" for="editNombre">NOMBRE</label>
+            <input type="text" id="editNombre" class="edit-input" placeholder="Tu nombre completo">
+
+            <label class="edit-field-label" for="editApodo">APODO (@USUARIO)</label>
+            <input type="text" id="editApodo" class="edit-input" placeholder="Tu apodo único">
+
+            <label class="edit-field-label" for="editCumple">FECHA DE CUMPLEAÑOS</label>
+            <input type="date" id="editCumple" class="edit-input">
+
+            <div class="edit-actions-row">
+                <button id="btnSaveProfile" class="btn-animated" onclick="app.saveProfile()">GUARDAR CAMBIOS</button>
+                <button class="btn-animated" style="background:none; border:1px solid #444;" onclick="app.closeEditProfile()">CANCELAR</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="adminView" class="hidden" style="padding:100px 20px;">
+        <div class="glass-panel" style="max-width:1250px; margin:auto;">
+            <select id="fileSel" onchange="app.loadCode()">
+                <option value="html">index.html</option>
+                <option value="js">main.js</option>
+                <option value="py">servidor.py</option>
+                <option value="users">Usuarios Registrados</option>
+            </select>
+
+            <div id="codeEditorContainer">
+                <textarea id="editor" spellcheck="false" style="width:100%; height:500px; background:#000; color:#fff; padding:20px; font-family:monospace;"></textarea>
+                <button class="btn-animated" onclick="app.save()">GUARDAR CAMBIOS</button>
+            </div>
+
+            <div id="usersListContainer" class="hidden">
+                <div class="admin-mgmt-bar">
+                    <div class="admin-stats">
+                        <div>TOTAL: <span id="statTotalUsers">0</span></div>
+                        <div>ADMINS: <span id="statTotalAdmins">0</span></div>
+                        <div>EN LÍNEA: <span id="statOnlineUsers" style="color:#00e676;">0</span></div>
+                        <div id="dbModeBadge" class="db-badge db-local">DB: CARGANDO</div>
+                    </div>
+                    <input type="text" id="userSearchInput" class="admin-search" placeholder="Buscar nombre, @usuario o correo..." oninput="app.renderUsers()">
+                </div>
+
+                <div style="overflow-x:auto; max-height:520px;">
+                    <table class="users-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>FOTO</th>
+                                <th>NOMBRE</th>
+                                <th>APODO</th>
+                                <th>CORREO</th>
+                                <th>RANGO</th>
+                                <th>ESTADO / ACTIVIDAD</th>
+                                <th>VERSIÓN / CUMPLE</th>
+                                <th>ACCIONES</th>
+                            </tr>
+                        </thead>
+                        <tbody id="usersTableBody"></tbody>
+                    </table>
+                </div>
+                <button class="btn-animated" style="margin-top:15px;" onclick="app.loadUsers()">ACTUALIZAR LISTA</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PANEL DE USUARIO CON BARRA LATERAL -->
+    <div id="userPanelView" class="user-dashboard hidden">
+        <aside class="user-sidebar">
+            <div class="sidebar-header">MENÚ DE USUARIO</div>
+            <button id="navVersion" class="nav-item active" onclick="app.userTab('version')">
+                <span>NUEVA VERSIÓN</span>
+                <span class="nav-tag">B3.1</span>
+            </button>
+            <button id="navNotes" class="nav-item" onclick="app.userTab('notes')">
+                <span>NOTAS</span>
+                <span class="nav-tag">BLOC</span>
+            </button>
+            <button id="navImages" class="nav-item" onclick="app.userTab('images')">
+                <span>IMÁGENES SUBIDAS</span>
+                <span class="nav-tag">GALERÍA</span>
+            </button>
+            <button id="navMath" class="nav-item" onclick="app.userTab('math')">
+                <span>MATEMÁTICAS</span>
+                <span class="nav-tag">LÓGICA</span>
+            </button>
+        </aside>
+
+        <main class="user-main-area">
+            <!-- 1. SECCIÓN NUEVA VERSIÓN (HISTORIAL ACUMULATIVO DESDE BETA 3.1) -->
+            <section id="userSecVersion" class="glass-panel section-card">
+                <div class="version-banner">
+                    <h3>LOGIC SYSTEM — BETA 3.1</h3>
+                    <p>Galería de imágenes subidas • Historial de versiones acumulativo • Nube Turso</p>
+                </div>
+                <div class="changelog-list">
+                    <div class="changelog-item">
+                        <div class="changelog-header">
+                            <h4>SECCIÓN IMÁGENES SUBIDAS E HISTORIAL DE VERSIONES</h4>
+                            <span class="ver-pill">BETA 3.1</span>
+                        </div>
+                        <p>Se añadió la sección Imágenes Subidas antes de Matemáticas con botón central para subir imágenes a tu galería personal en la nube, además de conservar en esta lista todas las actualizaciones anteriores.</p>
+                    </div>
+                    <div class="changelog-item">
+                        <div class="changelog-header">
+                            <h4>REGISTRO UNIFICADO Y EDITOR DE PERFIL</h4>
+                            <span class="ver-pill">BETA 3</span>
+                        </div>
+                        <p>Crea tu cuenta con foto, apodo y cumpleaños en un solo panel, o toca tu foto en ajustes y presiona EDITAR PERFIL para actualizarlos.</p>
+                    </div>
+                    <div class="changelog-item">
+                        <div class="changelog-header">
+                            <h4>PERFILES PERSONALIZADOS EN TURSO CLOUD</h4>
+                            <span class="ver-pill">BETA 2.2</span>
+                        </div>
+                        <p>Almacenamiento permanente de foto de perfil, nombre, apodo (@usuario) y fecha de cumpleaños tanto para usuarios como para administradores.</p>
+                    </div>
+                    <div class="changelog-item">
+                        <div class="changelog-header">
+                            <h4>MENÚ LATERAL MODULAR, NOTAS Y TABLA LÓGICA</h4>
+                            <span class="ver-pill">BETA 2.11</span>
+                        </div>
+                        <p>Acceso directo desde el costado izquierdo entre novedades del sistema, bloc de notas personal y generador de tablas de verdad proposicionales (P, Q, R).</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. SECCIÓN NOTAS -->
+            <section id="userSecNotes" class="glass-panel section-card hidden">
+                <h2 class="section-title">BLOC DE NOTAS</h2>
+                <input type="text" id="noteTitle" class="note-input" placeholder="Título de la nota...">
+                <textarea id="noteBody" class="note-input" rows="4" placeholder="Escribe tus apuntes o fórmulas aquí..."></textarea>
+                <button class="btn-animated" onclick="app.saveNote()">GUARDAR NOTA</button>
+                <div id="notesList" class="notes-grid"></div>
+            </section>
+
+            <!-- 3. SECCIÓN IMÁGENES SUBIDAS (ANTES DE MATEMÁTICAS) -->
+            <section id="userSecImages" class="glass-panel section-card hidden">
+                <h2 class="section-title">IMÁGENES SUBIDAS</h2>
+
+                <div class="upload-center-box">
+                    <div class="upload-center-icon" onclick="document.getElementById('galleryImageInput').click()" title="Subir imagen">+</div>
+                    <input type="text" id="galleryImageTitle" class="upload-center-title-input" placeholder="Título de la imagen (opcional)...">
+                    <input type="file" id="galleryImageInput" accept="image/*" class="hidden" onchange="app.uploadGalleryImage(this.files[0])">
+                    <button id="btnUploadGalleryImg" type="button" class="btn-animated btn-upload-center" onclick="document.getElementById('galleryImageInput').click()">SUBIR IMAGEN</button>
+                </div>
+
+                <div id="imagesGalleryPanel" class="images-gallery-panel">
+                    <p class="images-empty-msg">Sube una imagen para poder verlo</p>
+                </div>
+            </section>
+
+            <!-- 4. SECCIÓN MATEMÁTICAS (TABLA LÓGICA) -->
+            <section id="userSecMath" class="glass-panel section-card hidden" style="max-width:640px;">
+                <h2 class="section-title" style="text-align:center;">MATEMÁTICAS — TABLA LÓGICA</h2>
+                <input type="text" id="logicDisplay" readonly style="font-size:1.8rem; text-align:center; background:#000; color:white; margin-bottom:15px;">
+                <div class="calc-grid">
+                    <button class="btn-calc" onclick="app.logic('P')">P</button>
+                    <button class="btn-calc" onclick="app.logic('Q')">Q</button>
+                    <button class="btn-calc" onclick="app.logic('R')">R</button>
+                    <button class="btn-calc" style="background:var(--blue-light);" onclick="app.logic('¬')">¬</button>
+                    <button class="btn-calc" onclick="app.logic('(')">(</button>
+                    <button class="btn-calc" onclick="app.logic(')')">)</button>
+                    <button class="btn-calc" style="background:var(--blue-light);" onclick="app.logic('∧')">∧</button>
+                    <button class="btn-calc" style="background:var(--blue-light);" onclick="app.logic('∨')">∨</button>
+                    <button class="btn-calc" style="color:red; grid-column: span 2;" onclick="app.logic('C')">BORRAR</button>
+                    <button class="btn-calc" style="background:var(--blue-light); grid-column: span 2;" onclick="app.generateTable()">GENERAR</button>
+                </div>
+                <div id="tableResult" style="margin-top:20px; background:#000; padding:15px; overflow-x:auto; font-family:monospace;"></div>
+            </section>
+        </main>
+    </div>
+
+    <!-- VISOR DE IMAGEN EN PANTALLA COMPLETA -->
+    <div id="imageLightbox" class="lightbox-overlay hidden" onclick="app.closeLightbox()">
+        <img id="lightboxImg" src="" class="lightbox-img" onclick="event.stopPropagation()">
+        <p id="lightboxCaption" style="font-family:monospace; color:#ccc; margin-top:12px;"></p>
+        <button type="button" class="btn-animated" style="max-width:220px; margin-top:14px;" onclick="app.closeLightbox()">CERRAR</button>
+    </div>
+
+    <script src="/static/js/main.js?v=3.1"></script>
+</body>
+</html>
