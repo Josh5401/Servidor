@@ -125,14 +125,14 @@ def init_db():
             rango TEXT DEFAULT 'User',
             foto TEXT DEFAULT 'default.png',
             cumpleanos TEXT DEFAULT '',
-            fecha_nac TEXT DEFAULT 'BETA 261412.2',
+            fecha_nac TEXT DEFAULT 'BETA 4.1',
             last_seen INTEGER DEFAULT 0,
             session_start INTEGER DEFAULT 0,
             active_minutes INTEGER DEFAULT 0
         )
     """)
     ensure_column("usuarios", "cumpleanos", "TEXT DEFAULT ''")
-    ensure_column("usuarios", "fecha_nac", "TEXT DEFAULT 'BETA 261412.2'")
+    ensure_column("usuarios", "fecha_nac", "TEXT DEFAULT 'BETA 4.1'")
     ensure_column("usuarios", "last_seen", "INTEGER DEFAULT 0")
     ensure_column("usuarios", "session_start", "INTEGER DEFAULT 0")
     ensure_column("usuarios", "active_minutes", "INTEGER DEFAULT 0")
@@ -181,7 +181,6 @@ def init_db():
     ensure_column("user_audios", "num_cancion", "TEXT DEFAULT ''")
     ensure_column("user_audios", "productor", "TEXT DEFAULT ''")
 
-    # Tabla para Comentarios y Sugerencias + respuestas individuales del administrador
     db_execute("""
         CREATE TABLE IF NOT EXISTS feedback_messages (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -197,7 +196,6 @@ def init_db():
         )
     """)
 
-    # Tabla de configuración del sitio (incluye sección "Sobre Mí")
     db_execute("""
         CREATE TABLE IF NOT EXISTS site_settings (
             setting_key TEXT PRIMARY KEY,
@@ -208,12 +206,11 @@ def init_db():
     if not rows_about:
         db_execute("INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)", ["about_me", ""])
 
-    # Asegurar administrador maestro
     rows, _ = db_execute("SELECT id FROM usuarios WHERE lower(correo) = ?", [ADMIN_MASTER_EMAIL])
     if not rows:
         db_execute(
             "INSERT INTO usuarios (nombre, correo, password, user_unico, rango, foto, fecha_nac) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            ["Joshi Admin", ADMIN_MASTER_EMAIL, "admin123", "joshi_admin", "Admin", "default.png", "BETA 261412.2"]
+            ["Joshi Admin", ADMIN_MASTER_EMAIL, "admin123", "joshi_admin", "Admin", "default.png", "BETA 4.1"]
         )
 
 
@@ -261,7 +258,7 @@ def api_register():
     password = data.get('password') or ''
     user_unico = (data.get('user_unico') or '').strip().lstrip('@')
     cumpleanos = (data.get('cumpleanos') or '').strip()
-    fecha_nac = (data.get('fecha_nac') or 'BETA 261412.2').strip()
+    fecha_nac = (data.get('fecha_nac') or 'BETA 4.1').strip()
 
     if not nombre or not correo or not password or not user_unico:
         return jsonify({"status": "error", "message": "Todos los campos obligatorios deben completarse."}), 400
