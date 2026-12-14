@@ -51,43 +51,98 @@ const app = {
         });
     },
 
-    regStep(n) {
-        const steps = ['loginBox', 'regStep1', 'regStep2', 'regStep3', 'welcomeBox'];
-        steps.forEach(s => document.getElementById(s).classList.add('hidden'));
-        document.getElementById('regStep' + n)?.classList.remove('hidden');
+    openReg() {
+        document.getElementById('loginBox').classList.add('hidden');
+        document.getElementById('welcomeBox').classList.add('hidden');
+        document.getElementById('regNombre').value = '';
+        document.getElementById('regUser').value = '';
+        document.getElementById('regCorreo').value = '';
+        document.getElementById('regPass').value = '';
+        document.getElementById('regCumple').value = '';
+        document.getElementById('regFoto').value = '';
+        document.getElementById('regFotoPreview').src = '/uploads/default.png';
+        document.getElementById('regBox').classList.remove('hidden');
     },
 
-    checkStep1() {
-        const ok = ['regNombre', 'regCorreo', 'regPass'].every(id => document.getElementById(id).value.trim() !== "");
-        document.getElementById('btnNext1').disabled = !ok;
+    closeReg() {
+        document.getElementById('regBox').classList.add('hidden');
+        document.getElementById('welcomeBox').classList.add('hidden');
+        document.getElementById('loginBox').classList.remove('hidden');
+    },
+
+    regStep(n) {
+        if (n === 1) this.openReg();
+        else this.closeReg();
+    },
+
+    previewRegPhoto(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            document.getElementById('regFotoPreview').src = e.target.result;
+        };
+        reader.readAsDataURL(file);
     },
 
     async finishReg() {
+        const nombre = document.getElementById('regNombre').value.trim();
+        const apodo = document.getElementById('regUser').value.trim().replace(/^@+/, '');
+        const correo = document.getElementById('regCorreo').value.trim().toLowerCase();
+        const password = document.getElementById('regPass').value;
+        const cumpleanos = document.getElementById('regCumple').value;
+
+        if (!nombre) return alert("Por favor escribe tu nombre completo.");
+        if (apodo.length < 3) return alert("El apodo debe tener al menos 3 caracteres.");
+        if (!correo || !correo.includes('@')) return alert("Por favor escribe un correo válido.");
+        if (!password) return alert("Por favor crea una contraseña.");
+
+        const btn = document.getElementById('btnFinishReg');
+        btn.disabled = true;
+        btn.innerText = "CREANDO...";
+
         const data = {
-            nombre: document.getElementById('regNombre').value.trim(),
-            correo: document.getElementById('regCorreo').value.trim().toLowerCase(),
-            password: document.getElementById('regPass').value,
-            user_unico: document.getElementById('regUser').value.trim().replace(/^@+/, ''),
+            nombre,
+            correo,
+            password,
+            user_unico: apodo,
+            cumpleanos,
             fecha_nac: 'B2.2'
         };
-        const res = await fetch('/api/register', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify(data)
-        }).then(r => r.json());
 
-        if (res.status === 'success') {
-            const foto = document.getElementById('regFoto').files[0];
-            if (foto) {
-                try { await this.uploadPhoto(foto, data.correo); }
-                catch (e) { console.warn("Error subiendo foto:", e); }
+        try {
+            const response = await fetch('/api/register', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(data)
+            });
+
+            const raw = await response.text();
+            let res = null;
+            try {
+                res = JSON.parse(raw);
+            } catch (e) {
+                alert(`Error del servidor (${response.status}) al crear usuario.`);
+                return;
             }
-            document.getElementById('regStep3').classList.add('hidden');
-            document.getElementById('welcomeBox').classList.remove('hidden');
-            document.getElementById('welcomeMsg').innerText = data.nombre;
-            this.tempAuth = { email: data.correo, pass: data.password };
-        } else {
-            alert("Error en registro: " + (res.message || "Intenta de nuevo"));
+
+            if (res.status === 'success') {
+                const foto = document.getElementById('regFoto').files[0];
+                if (foto) {
+                    try { await this.uploadPhoto(foto, data.correo); }
+                    catch (e) { console.warn("Error subiendo foto:", e); }
+                }
+                document.getElementById('regBox').classList.add('hidden');
+                document.getElementById('welcomeBox').classList.remove('hidden');
+                document.getElementById('welcomeMsg').innerText = data.nombre;
+                this.tempAuth = { email: data.correo, pass: data.password };
+            } else {
+                alert("Error en registro: " + (res.message || "Intenta de nuevo"));
+            }
+        } catch (e) {
+            alert("Sin conexión con el servidor: " + (e.message || ""));
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "CREAR CUENTA";
         }
     },
 
