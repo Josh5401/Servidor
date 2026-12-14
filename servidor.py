@@ -224,6 +224,54 @@ def admin_users():
         return jsonify({"status": "error", "message": str(e)})
 
 
+@app.route('/api/admin/toggle_rank', methods=['POST'])
+def admin_toggle_rank():
+    data = request.json
+    user_id = data.get('id')
+    nuevo_rango = data.get('rango')
+
+    if nuevo_rango not in ('Admin', 'User'):
+        return jsonify({"status": "error", "message": "Rango inválido"})
+
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        row = conn.execute("SELECT correo FROM usuarios WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            conn.close()
+            return jsonify({"status": "error", "message": "Usuario no encontrado"})
+        if row[0] == "avion18040@gmail.com":
+            conn.close()
+            return jsonify({"status": "error", "message": "No se puede modificar el administrador principal"})
+
+        conn.execute("UPDATE usuarios SET rango = ? WHERE id = ?", (nuevo_rango, user_id))
+        conn.commit()
+        conn.close()
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/admin/delete_user', methods=['POST'])
+def admin_delete_user():
+    user_id = request.json.get('id')
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        row = conn.execute("SELECT correo FROM usuarios WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            conn.close()
+            return jsonify({"status": "error", "message": "Usuario no encontrado"})
+        if row[0] == "avion18040@gmail.com":
+            conn.close()
+            return jsonify({"status": "error", "message": "No se puede eliminar al administrador principal"})
+
+        conn.execute("DELETE FROM usuarios WHERE id = ?", (user_id,))
+        conn.commit()
+        conn.close()
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
 @app.route('/api/admin/load_file', methods=['POST'])
 def load_file():
     filename = request.json.get('file')
