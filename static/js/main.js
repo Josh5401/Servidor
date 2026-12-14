@@ -6,13 +6,49 @@ const app = {
     serverNow: Math.floor(Date.now() / 1000),
     pingTimer: null,
     usersRefreshTimer: null,
+    pendingAvatarFile: null,
 
-    init() { console.log("Logic System Beta 2.11 Online"); },
+    init() { console.log("Logic System Beta 2.2 Online"); },
 
     photoUrl(foto, cacheBust = false) {
         if (!foto) return '/uploads/default.png';
         if (foto.startsWith('data:')) return foto;
         return `/uploads/${foto}${cacheBust ? '?t=' + Date.now() : ''}`;
+    },
+
+    compressImage(file, maxSize = 360, quality = 0.85) {
+        return new Promise((resolve) => {
+            if (!file || !file.type.startsWith('image/')) return resolve(file);
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    let { width, height } = img;
+                    if (width > maxSize || height > maxSize) {
+                        if (width > height) {
+                            height = Math.round((height * maxSize) / width);
+                            width = maxSize;
+                        } else {
+                            width = Math.round((width * maxSize) / height);
+                            height = maxSize;
+                        }
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+                    canvas.toBlob((blob) => {
+                        if (!blob) return resolve(file);
+                        resolve(new File([blob], 'avatar.jpg', { type: 'image/jpeg' }));
+                    }, 'image/jpeg', quality);
+                };
+                img.onerror = () => resolve(file);
+                img.src = e.target.result;
+            };
+            reader.onerror = () => resolve(file);
+            reader.readAsDataURL(file);
+        });
     },
 
     regStep(n) {
@@ -28,11 +64,11 @@ const app = {
 
     async finishReg() {
         const data = {
-            nombre: document.getElementById('regNombre').value,
+            nombre: document.getElementById('regNombre').value.trim(),
             correo: document.getElementById('regCorreo').value.trim().toLowerCase(),
             password: document.getElementById('regPass').value,
-            user_unico: document.getElementById('regUser').value,
-            fecha_nac: 'B2.11'
+            user_unico: document.getElementById('regUser').value.trim().replace(/^@+/, ''),
+            fecha_nac: 'B2.2'
         };
         const res = await fetch('/api/register', {
             method: 'POST',
@@ -56,8 +92,9 @@ const app = {
     },
 
     async uploadPhoto(file, correo = null) {
+        const optimizada = await this.compressImage(file);
         const formData = new FormData();
-        formData.append('foto', file);
+        formData.append('foto', optimizada);
         formData.append('correo', correo || this.currentUser.correo);
         const res = await fetch('/api/upload_photo', { method: 'POST', body: formData }).then(r => r.json());
         if (res.status === 'success' && this.currentUser) {
@@ -65,6 +102,8 @@ const app = {
             const path = this.photoUrl(res.foto, true);
             document.getElementById('topIcon').src = path;
             document.getElementById('setFoto').src = path;
+            const editPrev = document.getElementById('editFotoPreview');
+            if (editPrev) editPrev.src = path;
         }
         return res;
     },
@@ -79,7 +118,14 @@ const app = {
         }).then(r => r.json());
 
         if (res.status === 'success') {
-            this.currentUser = { nombre: res.nombre, tipo: res.rango.toLowerCase(), foto: res.foto, correo: res.correo };
+            this.currentUser = {
+                nombre: res.nombre,
+                tipo: res.rango.toLowerCase(),
+                foto: res.foto,
+                correo: res.correo,
+                user_unico: res.user_unico || '',
+                cumpleanos: res.cumpleanos || ''
+            };
             await this.sync();
         } else { alert("Error de acceso"); }
     },
@@ -101,13 +147,27 @@ const app = {
         this.pingTimer = setInterval(() => this.sendPing(false), 60000);
     },
 
-    async sync() {
-        document.getElementById('topIcon').classList.remove('hidden');
+    formatBirthday(dateStr) {
+        if (!dateStr) return 'Sin asignar';
+        const parts = dateStr.split('-');
+        if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+        return dateStr;
+    },
+
+    updateProfileUI() {
+        if (!this.currentUser) return;
         const path = this.photoUrl(this.currentUser.foto);
         document.getElementById('topIcon').src = path;
         document.getElementById('setFoto').src = path;
         document.getElementById('setNombre').innerText = this.currentUser.nombre;
+        document.getElementById('setApodo').innerText = this.currentUser.user_unico ? `@${this.currentUser.user_unico}` : '@usuario';
+        document.getElementById('setCumple').innerText = `Cumpleaños: ${this.formatBirthday(this.currentUser.cumpleanos)}`;
         document.getElementById('setUserRank').innerText = this.currentUser.tipo.toUpperCase();
+    },
+
+    async sync() {
+        document.getElementById('topIcon').classList.remove('hidden');
+        this.updateProfileUI();
         document.getElementById('authView').classList.add('hidden');
         await this.startHeartbeat();
         if (this.currentUser.tipo === 'admin') {
@@ -123,10 +183,120 @@ const app = {
         if (v !== 'settings' && v !== 'back') {
             ['authView', 'adminView', 'userPanelView'].forEach(id => document.getElementById(id).classList.add('hidden'));
         }
-        if (v === 'settings') document.getElementById('settingsView').classList.remove('hidden');
-        else if (v === 'admin') { document.getElementById('adminView').classList.remove('hidden'); this.lastView = 'adminView'; }
-        else if (v === 'userPanel') { document.getElementById('userPanelView').classList.remove('hidden'); this.lastView = 'userPanelView'; }
-        else if (v === 'back') { document.getElementById('settingsView').classList.add('hidden'); document.getElementById(this.lastView).classList.remove('hidden'); }
+        if (v === 'settings') {
+            this.closeEditProfile();
+            this.updateProfileUI();
+            document.getElementById('settingsView').classList.remove('hidden');
+        } else if (v === 'admin') {
+            document.getElementById('adminView').classList.remove('hidden');
+            this.lastView = 'adminView';
+        } else if (v === 'userPanel') {
+            document.getElementById('userPanelView').classList.remove('hidden');
+            this.lastView = 'userPanelView';
+        } else if (v === 'back') {
+            this.closeEditProfile();
+            document.getElementById('settingsView').classList.add('hidden');
+            document.getElementById(this.lastView).classList.remove('hidden');
+        }
+    },
+
+    openEditProfile() {
+        if (!this.currentUser) return;
+        this.pendingAvatarFile = null;
+        document.getElementById('editFotoInput').value = '';
+        document.getElementById('editFotoPreview').src = this.photoUrl(this.currentUser.foto);
+        document.getElementById('editNombre').value = this.currentUser.nombre || '';
+        document.getElementById('editApodo').value = this.currentUser.user_unico || '';
+        document.getElementById('editCumple').value = this.currentUser.cumpleanos || '';
+
+        document.getElementById('settingsMainView').classList.add('hidden');
+        document.getElementById('settingsEditView').classList.remove('hidden');
+    },
+
+    closeEditProfile() {
+        this.pendingAvatarFile = null;
+        document.getElementById('settingsEditView').classList.add('hidden');
+        document.getElementById('settingsMainView').classList.remove('hidden');
+    },
+
+    previewEditPhoto(file) {
+        if (!file) return;
+        this.pendingAvatarFile = file;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            document.getElementById('editFotoPreview').src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+    },
+
+    async saveProfile() {
+        if (!this.currentUser) return;
+        const nombre = document.getElementById('editNombre').value.trim();
+        const apodo = document.getElementById('editApodo').value.trim().replace(/^@+/, '');
+        const cumpleanos = document.getElementById('editCumple').value;
+
+        if (!nombre) return alert("Por favor escribe tu nombre.");
+        if (apodo.length < 3) return alert("El apodo debe tener al menos 3 caracteres.");
+
+        const btn = document.getElementById('btnSaveProfile');
+        btn.disabled = true;
+        btn.innerText = "GUARDANDO...";
+
+        try {
+            const response = await fetch('/api/update_profile', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    correo: this.currentUser.correo,
+                    nombre,
+                    user_unico: apodo,
+                    cumpleanos
+                })
+            });
+
+            const raw = await response.text();
+            let res = null;
+            try {
+                res = JSON.parse(raw);
+            } catch (parseErr) {
+                if (response.status === 404) {
+                    alert("Falta actualizar servidor.py en GitHub (error 404).");
+                } else {
+                    alert(`Error del servidor (${response.status}). Revisa que servidor.py esté actualizado en GitHub.`);
+                }
+                return;
+            }
+
+            if (res.status !== 'success') {
+                alert("Error: " + (res.message || "No se pudo actualizar el perfil"));
+                return;
+            }
+
+            this.currentUser.nombre = res.user.nombre;
+            this.currentUser.user_unico = res.user.user_unico;
+            this.currentUser.cumpleanos = res.user.cumpleanos || '';
+
+            if (this.pendingAvatarFile) {
+                const up = await this.uploadPhoto(this.pendingAvatarFile, this.currentUser.correo);
+                if (up.status !== 'success') {
+                    alert("Datos guardados, pero hubo un error con la foto: " + (up.message || ""));
+                }
+            }
+
+            this.updateProfileUI();
+            this.closeEditProfile();
+
+            if (this.currentUser.tipo === 'admin' && document.getElementById('fileSel')?.value === 'users') {
+                await this.loadUsers(true);
+            }
+
+            alert("Perfil actualizado correctamente");
+        } catch (e) {
+            alert("Sin conexión con el servidor: " + (e.message || ""));
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "GUARDAR CAMBIOS";
+        }
     },
 
     userTab(tab) {
@@ -308,6 +478,7 @@ const app = {
             const isProtected = u.correo === 'avion18040@gmail.com' || (this.currentUser && u.correo === this.currentUser.correo);
             const online = this.isUserOnline(u);
             const activeMins = parseInt(u.active_minutes, 10) || 0;
+            const cumpleText = u.cumpleanos ? `<div style="font-size:0.75rem; color:#888; margin-top:3px;">Cumple: ${this.escapeHtml(this.formatBirthday(u.cumpleanos))}</div>` : '';
 
             const statusHtml = online
                 ? `<div class="status-box">
@@ -339,7 +510,7 @@ const app = {
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${statusHtml}</td>
-                    <td>${this.escapeHtml(u.fecha_nac || 'G1.0')}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'B2.2')}${cumpleText}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
