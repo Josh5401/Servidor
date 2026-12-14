@@ -1,6 +1,6 @@
 const SESSION_KEY = 'logic_system_session_v2';
 const INACTIVITY_LIMIT_MS = 10 * 60 * 1000; // 10 minutos
-const MAX_AUDIO_BYTES = 60 * 1024 * 1024; // 60 MB máximo por archivo completo
+const MAX_AUDIO_BYTES = 100 * 1024 * 1024; // 100 MB máximo por archivo completo
 
 const app = {
     currentUser: null,
@@ -44,7 +44,7 @@ const app = {
     currentPlayingAudio: null,
 
     async init() {
-        console.log("Logic System Beta 261412 Online");
+        console.log("Joshi Archive Beta 261412.1 Online");
         this.applyVersionColors();
         this.bindCropperEvents();
         this.bindActivityListeners();
@@ -529,7 +529,7 @@ const app = {
             password,
             user_unico: apodo,
             cumpleanos,
-            fecha_nac: 'BETA 261412'
+            fecha_nac: 'BETA 261412.1'
         };
 
         try {
@@ -772,7 +772,7 @@ const app = {
         if (tab === 'audio') this.loadAudioWorkspace();
     },
 
-    /* --- GESTOR DE AUDIO COMPLETO (HASTA 60 MB SIN FRAGMENTOS) --- */
+    /* --- GESTOR DE AUDIO COMPLETO (HASTA 100 MB SIN FRAGMENTOS) --- */
     async loadAudioWorkspace() {
         if (!this.currentUser) return;
         await Promise.all([this.loadAudioFolders(), this.loadUserAudios()]);
@@ -944,7 +944,7 @@ const app = {
     },
 
     openAudioUploadModal() {
-        document.getElementById('audioModalTitle').innerText = "SUBIR AUDIO (MÁX. 60 MB)";
+        document.getElementById('audioModalTitle').innerText = "SUBIR AUDIO (MÁX. 100 MB)";
         document.getElementById('btnSaveAudioModal').innerText = "SUBIR Y GUARDAR";
         document.getElementById('editAudioId').value = '';
         document.getElementById('audioFileSelectGroup').classList.remove('hidden');
@@ -1012,7 +1012,7 @@ const app = {
         if (!file) return;
         if (file.size > MAX_AUDIO_BYTES) {
             const mb = (file.size / (1024 * 1024)).toFixed(1);
-            alert(`El archivo pesa ${mb} MB y supera el límite máximo permitido de 60 MB.`);
+            alert(`El archivo pesa ${mb} MB y supera el límite máximo permitido de 100 MB.`);
             document.getElementById('audioFileInput').value = '';
             return;
         }
@@ -1223,7 +1223,7 @@ const app = {
                 }
                 if (file.size > MAX_AUDIO_BYTES) {
                     const mb = (file.size / (1024 * 1024)).toFixed(1);
-                    alert(`El archivo pesa ${mb} MB y supera el límite máximo de 60 MB.`);
+                    alert(`El archivo pesa ${mb} MB y supera el límite máximo de 100 MB.`);
                     return;
                 }
 
@@ -1347,7 +1347,7 @@ const app = {
         if (badge) badge.innerText = `${list.length} ${list.length === 1 ? 'pista' : 'pistas'}`;
 
         if (list.length === 0) {
-            container.innerHTML = '<p class="images-empty-msg">No hay audios en esta carpeta. Presiona "+ SUBIR AUDIO" para añadir uno (máx. 60 MB).</p>';
+            container.innerHTML = '<p class="images-empty-msg">No hay audios en esta carpeta. Presiona "+ SUBIR AUDIO" para añadir uno (máx. 100 MB).</p>';
             return;
         }
 
@@ -1778,7 +1778,7 @@ const app = {
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${statusHtml}</td>
-                    <td>${this.escapeHtml(u.fecha_nac || 'BETA 261412')}${cumpleText}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'BETA 261412.1')}${cumpleText}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
