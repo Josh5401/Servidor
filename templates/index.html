@@ -393,6 +393,7 @@
                 <option value="js">main.js</option>
                 <option value="py">servidor.py</option>
                 <option value="users">Usuarios Registrados</option>
+                <option value="audio">Gestor de Audio y Carpetas</option>
             </select>
 
             <div id="codeEditorContainer">
@@ -431,6 +432,9 @@
                 </div>
                 <button class="btn-animated" style="margin-top:15px;" onclick="app.loadUsers()">ACTUALIZAR LISTA</button>
             </div>
+
+            <!-- CONTENEDOR ADMIN PARA GESTIONAR AUDIOS Y CARPETAS GLOBALES -->
+            <div id="adminAudioContainer" class="hidden" style="margin-top:14px;"></div>
         </div>
     </div>
 
@@ -461,15 +465,15 @@
             <section id="userSecVersion" class="glass-panel section-card">
                 <div class="version-banner ver-lilac">
                     <h3>JOSHI ARCHIVE — BETA 261412.1</h3>
-                    <p>Nuevo nombre oficial • Tema rojo • Audios de hasta 100 MB • Corrección de alineación</p>
+                    <p>Biblioteca global de audio • Tema rojo • Audios de hasta 100 MB</p>
                 </div>
                 <div id="changelogList" class="changelog-list">
                     <div class="changelog-item ver-lilac" data-version="BETA 261412.1">
                         <div class="changelog-header">
-                            <h4>JOSHI ARCHIVE, TEMA ROJO Y SOPORTE DE AUDIOS DE HASTA 100 MB</h4>
+                            <h4>JOSHI ARCHIVE, BIBLIOTECA DE AUDIO COMPARTIDA Y SOPORTE DE HASTA 100 MB</h4>
                             <span class="ver-pill">BETA 261412.1</span>
                         </div>
-                        <p>La plataforma pasa a llamarse Joshi Archive con interfaz en color rojo, amplía el límite de subida de pistas de audio a 100 MB mediante Cloudinary y corrige el centrado general de los paneles.</p>
+                        <p>La plataforma pasa a llamarse Joshi Archive con interfaz en color rojo, soporta pistas de hasta 100 MB mediante Cloudinary y comparte los audios y carpetas subidos por el administrador con todos los usuarios antiguos y nuevos para reproducir y descargar.</p>
                     </div>
                     <div class="changelog-item ver-lilac" data-version="BETA 261412">
                         <div class="changelog-header">
@@ -541,46 +545,48 @@
                 </div>
             </section>
 
-            <!-- 4. SECCIÓN AUDIO (REPRODUCTOR, DESCARGA, ETIQUETAS EDITABLES, PORTADA Y CARPETAS) -->
+            <!-- 4. SECCIÓN AUDIO (USUARIOS: VER CARPETAS, REPRODUCIR Y DESCARGAR; ADMIN: GESTIÓN COMPLETA) -->
             <section id="userSecAudio" class="glass-panel section-card hidden">
-                <h2 class="section-title" style="color:var(--lilac-main);">AUDIO Y CARPETAS</h2>
+                <div id="sharedAudioWorkspace">
+                    <h2 class="section-title" style="color:var(--lilac-main);">AUDIO Y CARPETAS</h2>
 
-                <div class="audio-top-actions">
-                    <button type="button" class="btn-lilac" onclick="app.openAudioUploadModal()">+ SUBIR AUDIO</button>
-                    <button type="button" class="btn-secondary-box" onclick="app.openFolderModal()">+ NUEVA CARPETA</button>
-                </div>
-
-                <!-- BARRA DE CARPETAS CON COLOR -->
-                <div class="folders-bar-wrap">
-                    <div class="folders-bar-header">
-                        <span>CARPETAS DE AUDIO</span>
-                        <span id="audioCountBadge">0 pistas</span>
+                    <div id="audioAdminTopActions" class="audio-top-actions hidden">
+                        <button type="button" class="btn-lilac" onclick="app.openAudioUploadModal()">+ SUBIR AUDIO</button>
+                        <button type="button" class="btn-secondary-box" onclick="app.openFolderModal()">+ NUEVA CARPETA</button>
                     </div>
-                    <div id="audioFoldersBar" class="folders-chips"></div>
-                </div>
 
-                <!-- REPRODUCTOR ACTIVO -->
-                <div id="nowPlayingBar" class="now-playing-bar hidden">
-                    <div class="now-playing-top">
-                        <img id="npCover" src="/uploads/default.png" class="now-playing-cover">
-                        <div class="now-playing-info">
-                            <div id="npTitle" class="now-playing-title">Selecciona un audio</div>
-                            <div id="npSub" class="now-playing-sub">Artista • Álbum</div>
+                    <!-- BARRA DE CARPETAS CON COLOR -->
+                    <div class="folders-bar-wrap">
+                        <div class="folders-bar-header">
+                            <span>CARPETAS DE AUDIO</span>
+                            <span id="audioCountBadge">0 pistas</span>
                         </div>
-                        <button type="button" class="btn-aud btn-aud-dl" onclick="app.downloadCurrentAudio()">DESCARGAR</button>
+                        <div id="audioFoldersBar" class="folders-chips"></div>
                     </div>
-                    <audio id="mainAudioPlayer" controls preload="metadata"></audio>
-                </div>
 
-                <!-- LISTA DE PISTAS DE AUDIO -->
-                <div id="audiosListContainer" class="audios-list">
-                    <p class="images-empty-msg">Sube un audio para poder escucharlo y editar sus etiquetas</p>
+                    <!-- REPRODUCTOR ACTIVO -->
+                    <div id="nowPlayingBar" class="now-playing-bar hidden">
+                        <div class="now-playing-top">
+                            <img id="npCover" src="/uploads/default.png" class="now-playing-cover">
+                            <div class="now-playing-info">
+                                <div id="npTitle" class="now-playing-title">Selecciona un audio</div>
+                                <div id="npSub" class="now-playing-sub">Artista • Álbum</div>
+                            </div>
+                            <button type="button" class="btn-aud btn-aud-dl" onclick="app.downloadCurrentAudio()">DESCARGAR</button>
+                        </div>
+                        <audio id="mainAudioPlayer" controls preload="metadata"></audio>
+                    </div>
+
+                    <!-- LISTA DE PISTAS DE AUDIO -->
+                    <div id="audiosListContainer" class="audios-list">
+                        <p class="images-empty-msg">Cargando biblioteca de audio...</p>
+                    </div>
                 </div>
             </section>
         </main>
     </div>
 
-    <!-- MODAL CREAR / EDITAR CARPETA DE AUDIO -->
+    <!-- MODAL CREAR / EDITAR CARPETA DE AUDIO (SOLO ADMIN) -->
     <div id="folderModal" class="settings-overlay hidden">
         <div class="edit-panel-box" style="border-color:var(--lilac-main);">
             <h2 id="folderModalTitle" class="edit-title" style="color:var(--lilac-main);">NUEVA CARPETA DE AUDIO</h2>
@@ -609,7 +615,7 @@
         </div>
     </div>
 
-    <!-- MODAL SUBIR / EDITAR ETIQUETAS Y PORTADA DE AUDIO -->
+    <!-- MODAL SUBIR / EDITAR ETIQUETAS Y PORTADA DE AUDIO (SOLO ADMIN) -->
     <div id="audioModal" class="settings-overlay hidden">
         <div class="edit-panel-box" style="border-color:var(--lilac-main);">
             <h2 id="audioModalTitle" class="edit-title" style="color:var(--lilac-main);">SUBIR AUDIO</h2>
