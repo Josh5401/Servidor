@@ -353,22 +353,37 @@ def get_upload(filename):
 
 @app.route('/api/register', methods=['POST'])
 def register():
-    data = request.json
+    data = request.get_json(silent=True) or {}
     now_str = str(int(time.time()))
+    nombre = (data.get('nombre') or '').strip()
+    correo = (data.get('correo') or '').strip().lower()
+    password = data.get('password') or ''
+    apodo = (data.get('user_unico') or '').strip().lstrip('@')
+    cumpleanos = (data.get('cumpleanos') or '').strip()
+
+    if not nombre or not correo or not password:
+        return jsonify({"status": "error", "message": "Completa todos los campos obligatorios"})
+    if len(apodo) < 3:
+        return jsonify({"status": "error", "message": "El apodo debe tener al menos 3 caracteres"})
 
     def _insert(conn):
         cur = conn.cursor()
-        hash_pass = generate_password_hash(data['password'], method='pbkdf2:sha256')
-        apodo = (data.get('user_unico') or '').strip().lstrip('@')
+        try:
+            cur.execute("ALTER TABLE usuarios ADD COLUMN cumpleanos TEXT")
+        except Exception:
+            pass
+
+        hash_pass = generate_password_hash(password, method='pbkdf2:sha256')
         cur.execute('''
-            INSERT INTO usuarios (nombre, correo, password, fecha_nac, user_unico, rango, last_seen, session_start, active_minutes)
-            VALUES (?, ?, ?, ?, ?, 'User', ?, ?, 0)
+            INSERT INTO usuarios (nombre, correo, password, fecha_nac, user_unico, cumpleanos, rango, last_seen, session_start, active_minutes)
+            VALUES (?, ?, ?, ?, ?, ?, 'User', ?, ?, 0)
         ''', (
-            data['nombre'].strip(),
-            data['correo'].strip().lower(),
+            nombre,
+            correo,
             hash_pass,
             data.get('fecha_nac', 'B2.2'),
             apodo,
+            cumpleanos,
             now_str,
             now_str
         ))
