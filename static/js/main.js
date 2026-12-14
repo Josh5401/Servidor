@@ -8,7 +8,7 @@ const app = {
     usersRefreshTimer: null,
     pendingAvatarFile: null,
 
-    init() { console.log("Logic System Beta 3 Online"); },
+    init() { console.log("Logic System Beta 3.1 Online"); },
 
     photoUrl(foto, cacheBust = false) {
         if (!foto) return '/uploads/default.png';
@@ -40,7 +40,7 @@ const app = {
                     ctx.drawImage(img, 0, 0, width, height);
                     canvas.toBlob((blob) => {
                         if (!blob) return resolve(file);
-                        resolve(new File([blob], 'avatar.jpg', { type: 'image/jpeg' }));
+                        resolve(new File([blob], 'image.jpg', { type: 'image/jpeg' }));
                     }, 'image/jpeg', quality);
                 };
                 img.onerror = () => resolve(file);
@@ -110,7 +110,7 @@ const app = {
             password,
             user_unico: apodo,
             cumpleanos,
-            fecha_nac: 'B3'
+            fecha_nac: 'B3.1'
         };
 
         try {
@@ -362,6 +362,7 @@ const app = {
         const tabs = {
             version: { btn: 'navVersion', sec: 'userSecVersion' },
             notes: { btn: 'navNotes', sec: 'userSecNotes' },
+            images: { btn: 'navImages', sec: 'userSecImages' },
             math: { btn: 'navMath', sec: 'userSecMath' }
         };
         Object.values(tabs).forEach(t => {
@@ -371,6 +372,119 @@ const app = {
         document.getElementById(tabs[tab].btn).classList.add('active');
         document.getElementById(tabs[tab].sec).classList.remove('hidden');
         if (tab === 'notes') this.renderNotes();
+        if (tab === 'images') this.loadUserImages();
+    },
+
+    async loadUserImages() {
+        const panel = document.getElementById('imagesGalleryPanel');
+        if (!panel || !this.currentUser) return;
+        panel.innerHTML = '<p class="images-empty-msg">Cargando imágenes...</p>';
+
+        try {
+            const res = await fetch('/api/user_images/list', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ correo: this.currentUser.correo })
+            }).then(r => r.json());
+
+            if (res.status !== 'success') {
+                panel.innerHTML = `<p class="images-empty-msg" style="color:#ff6b6b;">Error: ${this.escapeHtml(res.message || 'No se pudieron cargar')}</p>`;
+                return;
+            }
+
+            const images = res.images || [];
+            if (images.length === 0) {
+                panel.innerHTML = '<p class="images-empty-msg">Sube una imagen para poder verlo</p>';
+                return;
+            }
+
+            panel.innerHTML = `<div class="images-grid">${images.map(img => {
+                const src = this.photoUrl(img.imagen);
+                const titulo = img.titulo ? this.escapeHtml(img.titulo) : 'Imagen subida';
+                return `
+                    <div class="image-card">
+                        <img src="${src}" class="image-card-thumb" onclick="app.openLightbox('${img.id}')">
+                        <div class="image-card-body">
+                            <div class="image-card-title">${titulo}</div>
+                            <div class="image-card-footer">
+                                <span>${this.escapeHtml(img.created_at || '')}</span>
+                                <button class="btn-note-del" onclick="app.deleteUserImage(${img.id})">ELIMINAR</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('')}</div>`;
+            this._userImagesCache = images;
+        } catch (e) {
+            panel.innerHTML = '<p class="images-empty-msg">Sube una imagen para poder verlo</p>';
+        }
+    },
+
+    async uploadGalleryImage(file) {
+        if (!file || !this.currentUser) return;
+        const btn = document.getElementById('btnUploadGalleryImg');
+        const inputFile = document.getElementById('galleryImageInput');
+        const inputTitle = document.getElementById('galleryImageTitle');
+
+        btn.disabled = true;
+        btn.innerText = "SUBIENDO...";
+
+        try {
+            const optimizada = await this.compressImage(file, 720, 0.85);
+            const formData = new FormData();
+            formData.append('foto', optimizada);
+            formData.append('correo', this.currentUser.correo);
+            formData.append('titulo', (inputTitle?.value || '').trim());
+
+            const res = await fetch('/api/user_images/upload', {
+                method: 'POST',
+                body: formData
+            }).then(r => r.json());
+
+            if (res.status === 'success') {
+                if (inputTitle) inputTitle.value = '';
+                if (inputFile) inputFile.value = '';
+                await this.loadUserImages();
+            } else {
+                alert("Error al subir imagen: " + (res.message || "Intenta de nuevo"));
+            }
+        } catch (e) {
+            alert("Sin conexión al subir la imagen.");
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "SUBIR IMAGEN";
+        }
+    },
+
+    async deleteUserImage(id) {
+        if (!confirm("¿Eliminar esta imagen de tu galería?")) return;
+        try {
+            const res = await fetch('/api/user_images/delete', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ id, correo: this.currentUser.correo })
+            }).then(r => r.json());
+
+            if (res.status === 'success') {
+                await this.loadUserImages();
+            } else {
+                alert("Error: " + (res.message || "No se pudo eliminar"));
+            }
+        } catch (e) {
+            alert("Error de conexión al eliminar imagen.");
+        }
+    },
+
+    openLightbox(id) {
+        const item = (this._userImagesCache || []).find(i => String(i.id) === String(id));
+        if (!item) return;
+        document.getElementById('lightboxImg').src = this.photoUrl(item.imagen);
+        document.getElementById('lightboxCaption').innerText = item.titulo || '';
+        document.getElementById('imageLightbox').classList.remove('hidden');
+    },
+
+    closeLightbox() {
+        document.getElementById('imageLightbox').classList.add('hidden');
     },
 
     getNotesKey() {
@@ -569,7 +683,7 @@ const app = {
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${statusHtml}</td>
-                    <td>${this.escapeHtml(u.fecha_nac || 'B3')}${cumpleText}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'B3.1')}${cumpleText}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
