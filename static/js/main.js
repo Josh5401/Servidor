@@ -3,6 +3,7 @@ const THEME_KEY = 'joshi_archive_theme_mode';
 const INACTIVITY_LIMIT_MS = 10 * 60 * 1000; // 10 minutos
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024; // 100 MB máximo por archivo completo
 
+// Icono SVG de audio por defecto
 const AUDIO_DEFAULT_ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">' +
     '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
@@ -29,11 +30,13 @@ const app = {
     inactivityTimer: null,
     lastActivityWrite: 0,
 
+    // Archivos de avatar recortados listos para subir
     pendingRegAvatarFile: null,
     pendingAvatarFile: null,
     regRawDataUrl: null,
     editRawDataUrl: null,
 
+    // Estado del editor interactivo de avatar
     cropState: {
         mode: 'edit',
         imgObj: null,
@@ -48,6 +51,7 @@ const app = {
         pinchStartZoom: 1
     },
 
+    // Estado del módulo de Audio y Carpetas
     audioFoldersCache: [],
     userAudiosCache: [],
     selectedFolderFilter: 'all',
@@ -55,6 +59,7 @@ const app = {
     currentAudioCoverData: '',
     currentPlayingAudio: null,
 
+    // Estado de Sobre Mí, YouTube y Comentarios
     aboutMeText: '',
     youtubeVideosCache: [],
     feedbackCache: [],
@@ -77,19 +82,16 @@ const app = {
         try {
             saved = localStorage.getItem(THEME_KEY) || 'auto';
         } catch (e) {}
+        this.setThemeMode(saved, false);
 
         if (window.matchMedia) {
             const mq = window.matchMedia('(prefers-color-scheme: light)');
-            const onSystemChange = () => {
-                let current = 'auto';
-                try { current = localStorage.getItem(THEME_KEY) || this.themeMode || 'auto'; } catch (e) { current = this.themeMode || 'auto'; }
-                if (current === 'auto') this.applyEffectiveTheme('auto');
+            const handler = () => {
+                if (this.themeMode === 'auto') this.applyEffectiveTheme('auto');
             };
-            if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onSystemChange);
-            else if (typeof mq.addListener === 'function') mq.addListener(onSystemChange);
+            if (mq.addEventListener) mq.addEventListener('change', handler);
+            else if (mq.addListener) mq.addListener(handler);
         }
-
-        this.setThemeMode(saved, false);
     },
 
     setThemeMode(mode, persist = true) {
@@ -109,14 +111,13 @@ const app = {
         } else if (mode === 'auto') {
             isLight = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
         }
-        document.documentElement.classList.toggle('light-mode', isLight);
         document.body.classList.toggle('light-mode', isLight);
     },
 
     updateThemeButtonsUI() {
-        document.querySelectorAll('[data-theme-btn]').forEach(btn => {
-            btn.classList.toggle('active', btn.getAttribute('data-theme-btn') === this.themeMode);
-        });
+        document.getElementById('themeBtnDark')?.classList.toggle('active', this.themeMode === 'dark');
+        document.getElementById('themeBtnLight')?.classList.toggle('active', this.themeMode === 'light');
+        document.getElementById('themeBtnAuto')?.classList.toggle('active', this.themeMode === 'auto');
     },
 
     async init() {
@@ -153,7 +154,6 @@ const app = {
 
     returnToPublicHome() {
         document.getElementById('authView')?.classList.add('hidden');
-        document.getElementById('settingsView')?.classList.add('hidden');
         this.closeReg();
         document.getElementById('topIcon')?.classList.remove('hidden');
         if (this.currentUser && this.currentUser.tipo === 'admin') {
@@ -244,6 +244,7 @@ const app = {
         });
     },
 
+    /* --- CÓDIGO DE COLORES POR TIPO DE VERSIÓN --- */
     getVersionTier(text) {
         const str = String(text || '').toLowerCase();
         if (str.includes('oficial') || str.includes('official')) return 'ver-official';
@@ -262,13 +263,13 @@ const app = {
         });
     },
 
+    /* --- PERSISTENCIA DE SESIÓN Y CIERRE POR 10 MIN DE INACTIVIDAD --- */
     saveSessionState(touchNow = true) {
         if (!this.currentUser) return;
         const prev = this.readSessionState();
-        const safeView = (this.lastView === 'adminView' || this.lastView === 'userPanelView') ? this.lastView : 'userPanelView';
         const payload = {
             user: this.currentUser,
-            lastView: safeView,
+            lastView: this.lastView,
             activeUserTab: this.activeUserTab,
             lastActivity: touchNow ? Date.now() : (prev?.lastActivity || Date.now())
         };
@@ -331,9 +332,6 @@ const app = {
 
         this.currentUser = state.user;
         this.activeUserTab = state.activeUserTab || 'version';
-        this.lastView = (state.lastView === 'adminView' && String(state.user?.tipo || '').toLowerCase() === 'admin')
-            ? 'adminView'
-            : 'userPanelView';
         this.lastActivityWrite = Date.now();
         this.saveSessionState(true);
         await this.sync(true);
@@ -376,6 +374,7 @@ const app = {
         }
     },
 
+    /* --- UTILIDADES DE IMAGEN Y EDITOR INTERACTIVO DE AVATAR --- */
     photoUrl(foto, cacheBust = false) {
         if (!foto) return '/uploads/default.png';
         if (foto.startsWith('data:') || foto.startsWith('blob:') || foto.startsWith('http://') || foto.startsWith('https://')) {
@@ -626,6 +625,7 @@ const app = {
         }, 'image/jpeg', 0.88);
     },
 
+    /* --- REGISTRO --- */
     openReg() {
         const regBox = document.getElementById('regBox');
         if (!regBox) return;
@@ -714,6 +714,7 @@ const app = {
         return res;
     },
 
+    /* --- INICIO DE SESIÓN Y SINCRONIZACIÓN --- */
     async login(isFromReg = false) {
         const email = isFromReg ? this.tempAuth.email : document.getElementById('email').value.trim().toLowerCase();
         const password = isFromReg ? this.tempAuth.pass : document.getElementById('pass').value;
@@ -838,9 +839,7 @@ const app = {
         } else if (v === 'back') {
             this.closeEditProfile();
             document.getElementById('settingsView').classList.add('hidden');
-            const targetId = (this.lastView === 'adminView' && this.isAdmin()) ? 'adminView' : 'userPanelView';
-            document.getElementById('authView').classList.add('hidden');
-            document.getElementById(targetId).classList.remove('hidden');
+            document.getElementById(this.lastView || 'userPanelView').classList.remove('hidden');
         }
     },
 
@@ -921,6 +920,7 @@ const app = {
         }
     },
 
+    /* --- NAVEGACIÓN DEL PANEL DE USUARIO --- */
     userTab(tab) {
         const tabs = {
             version: { btn: 'navVersion', sec: 'userSecVersion' },
@@ -961,6 +961,7 @@ const app = {
         }
     },
 
+    /* --- SECCIÓN SOBRE MÍ --- */
     async loadAboutMe() {
         const contentEl = document.getElementById('aboutMeContent');
         const adminBox = document.getElementById('aboutAdminEditorBox');
@@ -1008,6 +1009,7 @@ const app = {
         }
     },
 
+    /* --- MI CANAL DE YOUTUBE (@korean-studio01) --- */
     async loadYoutubeFeed(force = false) {
         const container = document.getElementById('youtubeVideosContainer');
         if (!container) return;
@@ -1051,6 +1053,7 @@ const app = {
         `).join('')}</div>`;
     },
 
+    /* --- COMENTARIOS Y SUGERENCIAS (USUARIOS PUBLICAN, ADMIN RESPONDE UNO POR UNO) --- */
     async loadFeedbackList() {
         const container = document.getElementById('feedbackListContainer');
         if (container && this.feedbackCache.length === 0) {
@@ -1199,6 +1202,7 @@ const app = {
         }).join('');
     },
 
+    /* --- GESTOR DE AUDIO COMPARTIDO (TODOS REPRODUCEN; DESCARGA REQUIERE INICIAR SESIÓN) --- */
     async loadAudioWorkspace() {
         const topActions = document.getElementById('audioAdminTopActions');
         if (topActions) topActions.classList.toggle('hidden', !this.isAdmin());
@@ -1517,6 +1521,7 @@ const app = {
             }
         };
 
+        // 1. ID3v2 (MP3)
         if (bytes.length > 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
             const verMajor = bytes[3];
             const tagSize = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
@@ -1599,6 +1604,7 @@ const app = {
             }
         }
 
+        // 2. FLAC (fLaC)
         if (bytes.length > 8 && bytes[0] === 0x66 && bytes[1] === 0x4C && bytes[2] === 0x61 && bytes[3] === 0x43) {
             let pos = 4;
             const utf8 = new TextDecoder('utf-8');
@@ -2046,6 +2052,7 @@ const app = {
         }
     },
 
+    /* --- IMÁGENES SUBIDAS --- */
     async loadUserImages() {
         const panel = document.getElementById('imagesGalleryPanel');
         if (!panel) return;
@@ -2079,7 +2086,7 @@ const app = {
                             <div class="image-card-title">${titulo}</div>
                             <div class="image-card-footer">
                                 <span>${this.escapeHtml(img.created_at || '')}</span>
-                                <button type="button" class="btn-note-del" onclick="app.deleteUserImage(${img.id})">ELIMINAR</button>
+                                <button class="btn-note-del" onclick="app.deleteUserImage(${img.id})">ELIMINAR</button>
                             </div>
                         </div>
                     </div>
@@ -2162,6 +2169,7 @@ const app = {
         document.getElementById('imageLightbox').classList.add('hidden');
     },
 
+    /* --- NOTAS --- */
     getNotesKey() {
         return `logic_notes_${this.currentUser?.correo || 'guest'}`;
     },
@@ -2235,12 +2243,13 @@ const app = {
                 </div>
                 <div class="note-footer">
                     <span>${n.date}</span>
-                    <button type="button" class="btn-note-del" onclick="app.deleteNote(${n.id})">ELIMINAR</button>
+                    <button class="btn-note-del" onclick="app.deleteNote(${n.id})">ELIMINAR</button>
                 </div>
             </div>
         `).join('');
     },
 
+    /* --- PANEL DE ADMINISTRACIÓN --- */
     async loadCode() {
         const file = document.getElementById('fileSel').value;
         const editorBox = document.getElementById('codeEditorContainer');
@@ -2363,10 +2372,10 @@ const app = {
             const actionButtons = isProtected
                 ? `<span style="color:var(--muted-text); font-size:0.85rem;">CUENTA PROTEGIDA</span>`
                 : `<div class="actions-cell">
-                        <button type="button" class="btn-action ${isAdmin ? 'btn-demote' : 'btn-promote'}" onclick="app.changeRank(${u.id}, '${isAdmin ? 'User' : 'Admin'}')">
+                        <button class="btn-action ${isAdmin ? 'btn-demote' : 'btn-promote'}" onclick="app.changeRank(${u.id}, '${isAdmin ? 'User' : 'Admin'}')">
                             ${isAdmin ? 'QUITAR ADMIN' : 'DAR ADMIN'}
                         </button>
-                        <button type="button" class="btn-action btn-delete" onclick="app.deleteUser(${u.id})">
+                        <button class="btn-action btn-delete" onclick="app.deleteUser(${u.id})">
                             ELIMINAR
                         </button>
                    </div>`;
@@ -2403,7 +2412,7 @@ const app = {
     async deleteUser(id) {
         const usuario = this.usersCache.find(u => u.id === id);
         const nombre = usuario ? usuario.nombre : `#${id}`;
-        if (!confirm(`¿Eliminar permanentemente al usuario "${nombre}"? Esta acción no se deshacer.`)) return;
+        if (!confirm(`¿Eliminar permanentemente al usuario "${nombre}"? Esta acción no se puede deshacer.`)) return;
 
         const res = await this.postJson('/api/admin/delete_user', { id });
 
