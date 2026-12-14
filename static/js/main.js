@@ -4,7 +4,13 @@ const app = {
     tempAuth: null,
     usersCache: [],
 
-    init() { console.log("Logic System Beta 2.1 Online"); },
+    init() { console.log("Logic System Beta 2.11 Online"); },
+
+    photoUrl(foto, cacheBust = false) {
+        if (!foto) return '/uploads/default.png';
+        if (foto.startsWith('data:')) return foto;
+        return `/uploads/${foto}${cacheBust ? '?t=' + Date.now() : ''}`;
+    },
 
     regStep(n) {
         const steps = ['loginBox', 'regStep1', 'regStep2', 'regStep3', 'welcomeBox'];
@@ -23,7 +29,7 @@ const app = {
             correo: document.getElementById('regCorreo').value.trim().toLowerCase(),
             password: document.getElementById('regPass').value,
             user_unico: document.getElementById('regUser').value,
-            fecha_nac: 'B2.1'
+            fecha_nac: 'B2.11'
         };
         const res = await fetch('/api/register', {
             method: 'POST',
@@ -53,7 +59,7 @@ const app = {
         const res = await fetch('/api/upload_photo', { method: 'POST', body: formData }).then(r => r.json());
         if (res.status === 'success' && this.currentUser) {
             this.currentUser.foto = res.foto;
-            const path = `/uploads/${res.foto}?t=${Date.now()}`;
+            const path = this.photoUrl(res.foto, true);
             document.getElementById('topIcon').src = path;
             document.getElementById('setFoto').src = path;
         }
@@ -77,7 +83,7 @@ const app = {
 
     sync() {
         document.getElementById('topIcon').classList.remove('hidden');
-        const path = `/uploads/${this.currentUser.foto}`;
+        const path = this.photoUrl(this.currentUser.foto);
         document.getElementById('topIcon').src = path;
         document.getElementById('setFoto').src = path;
         document.getElementById('setNombre').innerText = this.currentUser.nombre;
@@ -237,7 +243,7 @@ const app = {
                         <button class="btn-action ${isAdmin ? 'btn-demote' : 'btn-promote'}" onclick="app.changeRank(${u.id}, '${isAdmin ? 'User' : 'Admin'}')">
                             ${isAdmin ? 'QUITAR ADMIN' : 'DAR ADMIN'}
                         </button>
-                        <button class="btn-action btn-delete" onclick="app.deleteUser(${u.id}, '${u.nombre.replace(/'/g, "\\'")}')">
+                        <button class="btn-action btn-delete" onclick="app.deleteUser(${u.id})">
                             ELIMINAR
                         </button>
                    </div>`;
@@ -245,12 +251,12 @@ const app = {
             return `
                 <tr>
                     <td>#${u.id}</td>
-                    <td><img src="/uploads/${u.foto || 'default.png'}" class="table-avatar"></td>
-                    <td>${u.nombre}</td>
-                    <td style="color:var(--blue-light);">@${u.user_unico}</td>
-                    <td>${u.correo}</td>
+                    <td><img src="${this.photoUrl(u.foto)}" class="table-avatar"></td>
+                    <td>${this.escapeHtml(u.nombre)}</td>
+                    <td style="color:var(--blue-light);">@${this.escapeHtml(u.user_unico)}</td>
+                    <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
-                    <td>${u.fecha_nac || 'G1.0'}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'G1.0')}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
@@ -274,7 +280,9 @@ const app = {
         }
     },
 
-    async deleteUser(id, nombre) {
+    async deleteUser(id) {
+        const usuario = this.usersCache.find(u => u.id === id);
+        const nombre = usuario ? usuario.nombre : `#${id}`;
         if (!confirm(`¿Eliminar permanentemente al usuario "${nombre}"? Esta acción no se puede deshacer.`)) return;
 
         const res = await fetch('/api/admin/delete_user', {
