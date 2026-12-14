@@ -1,22 +1,179 @@
+const SESSION_KEY = 'logic_system_session_v2';
+const INACTIVITY_LIMIT_MS = 10 * 60 * 1000; // 10 minutos
+
 const app = {
     currentUser: null,
     lastView: 'authView',
+    activeUserTab: 'version',
     tempAuth: null,
     usersCache: [],
     serverNow: Math.floor(Date.now() / 1000),
     pingTimer: null,
     usersRefreshTimer: null,
+    inactivityTimer: null,
+    lastActivityWrite: 0,
+
+    // Archivos de avatar recortados listos para subir
+    pendingRegAvatarFile: null,
     pendingAvatarFile: null,
+    regRawDataUrl: null,
+    editRawDataUrl: null,
 
-    init() { console.log("Logic System Beta 3.1 Online"); },
+    // Estado del editor interactivo de avatar
+    cropState: {
+        mode: 'edit', // 'reg' | 'edit'
+        imgObj: null,
+        srcUrl: '',
+        zoom: 1,
+        x: 0,
+        y: 0,
+        dragging: false,
+        startX: 0,
+        startY: 0,
+        pinchStartDist: 0,
+        pinchStartZoom: 1
+    },
 
+    async init() {
+        console.log("Logic System Oficial 2 Online");
+        this.applyVersionColors();
+        this.bindCropperEvents();
+        this.bindActivityListeners();
+        await this.restoreSessionIfValid();
+    },
+
+    /* --- CÓDIGO DE COLORES POR TIPO DE VERSIÓN --- */
+    getVersionTier(text) {
+        const str = String(text || '').toLowerCase();
+        if (str.includes('oficial') || str.includes('official')) return 'ver-official';
+        if (str.includes('beta') && /\d+\.\d+/.test(str)) return 'ver-subbeta';
+        if (str.includes('beta')) return 'ver-beta';
+        return 'ver-beta';
+    },
+
+    applyVersionColors() {
+        document.querySelectorAll('.changelog-item').forEach(item => {
+            const label = item.getAttribute('data-version') || item.querySelector('.ver-pill')?.innerText || '';
+            const tier = this.getVersionTier(label);
+            item.classList.remove('ver-official', 'ver-beta', 'ver-subbeta');
+            item.classList.add(tier);
+        });
+    },
+
+    /* --- PERSISTENCIA DE SESIÓN Y CIERRE POR 10 MIN DE INACTIVIDAD --- */
+    saveSessionState(touchNow = true) {
+        if (!this.currentUser) return;
+        const prev = this.readSessionState();
+        const payload = {
+            user: this.currentUser,
+            lastView: this.lastView,
+            activeUserTab: this.activeUserTab,
+            lastActivity: touchNow ? Date.now() : (prev?.lastActivity || Date.now())
+        };
+        try {
+            localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
+        } catch (e) {}
+    },
+
+    readSessionState() {
+        try {
+            const raw = localStorage.getItem(SESSION_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch (e) {
+            return null;
+        }
+    },
+
+    clearSessionState() {
+        try {
+            localStorage.removeItem(SESSION_KEY);
+        } catch (e) {}
+    },
+
+    recordUserActivity() {
+        if (!this.currentUser) return;
+        const now = Date.now();
+        if (now - this.lastActivityWrite < 2500) return;
+        this.lastActivityWrite = now;
+        this.saveSessionState(true);
+    },
+
+    bindActivityListeners() {
+        ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click'].forEach(evt => {
+            window.addEventListener(evt, () => this.recordUserActivity(), { passive: true });
+        });
+    },
+
+    startInactivityWatcher() {
+        if (this.inactivityTimer) clearInterval(this.inactivityTimer);
+        this.inactivityTimer = setInterval(() => {
+            if (!this.currentUser) return;
+            const state = this.readSessionState();
+            const lastAct = state?.lastActivity || this.lastActivityWrite || Date.now();
+            if ((Date.now() - lastAct) >= INACTIVITY_LIMIT_MS) {
+                this.logout('inactivity');
+            }
+        }, 5000);
+    },
+
+    async restoreSessionIfValid() {
+        const state = this.readSessionState();
+        if (!state || !state.user) return;
+
+        const elapsed = Date.now() - (state.lastActivity || 0);
+        if (elapsed >= INACTIVITY_LIMIT_MS) {
+            this.clearSessionState();
+            this.showSessionNotice("La sesión anterior se cerró automáticamente por 10 minutos de inactividad.");
+            return;
+        }
+
+        this.currentUser = state.user;
+        this.activeUserTab = state.activeUserTab || 'version';
+        this.lastActivityWrite = Date.now();
+        this.saveSessionState(true);
+        await this.sync(true);
+    },
+
+    showSessionNotice(msg) {
+        const box = document.getElementById('sessionNotice');
+        if (!box) return;
+        if (!msg) {
+            box.classList.add('hidden');
+            box.innerText = '';
+            return;
+        }
+        box.innerText = msg;
+        box.classList.remove('hidden');
+    },
+
+    logout(reason = 'manual') {
+        this.clearSessionState();
+        this.currentUser = null;
+        if (this.pingTimer) clearInterval(this.pingTimer);
+        if (this.usersRefreshTimer) clearInterval(this.usersRefreshTimer);
+        if (this.inactivityTimer) clearInterval(this.inactivityTimer);
+
+        ['settingsView', 'adminView', 'userPanelView', 'topIcon', 'avatarCropperModal', 'imageLightbox'].forEach(id => {
+            document.getElementById(id)?.classList.add('hidden');
+        });
+        document.getElementById('authView')?.classList.remove('hidden');
+        this.closeReg();
+
+        if (reason === 'inactivity') {
+            this.showSessionNotice("Tu sesión se cerró por 10 minutos de inactividad.");
+        } else {
+            this.showSessionNotice("");
+        }
+    },
+
+    /* --- UTILIDADES DE IMAGEN Y EDITOR INTERACTIVO DE AVATAR --- */
     photoUrl(foto, cacheBust = false) {
         if (!foto) return '/uploads/default.png';
         if (foto.startsWith('data:')) return foto;
         return `/uploads/${foto}${cacheBust ? '?t=' + Date.now() : ''}`;
     },
 
-    compressImage(file, maxSize = 360, quality = 0.85) {
+    compressImage(file, maxSize = 420, quality = 0.88) {
         return new Promise((resolve) => {
             if (!file || !file.type.startsWith('image/')) return resolve(file);
             const reader = new FileReader();
@@ -51,14 +208,215 @@ const app = {
         });
     },
 
+    handleAvatarSelect(file, mode) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const dataUrl = e.target.result;
+            if (mode === 'reg') this.regRawDataUrl = dataUrl;
+            else this.editRawDataUrl = dataUrl;
+            this.openAvatarCropper(dataUrl, mode);
+        };
+        reader.readAsDataURL(file);
+    },
+
+    reopenCropper(mode) {
+        if (mode === 'reg') {
+            const src = this.regRawDataUrl || document.getElementById('regFotoPreview')?.src;
+            if (src) this.openAvatarCropper(src, 'reg');
+        } else {
+            const src = this.editRawDataUrl || document.getElementById('editFotoPreview')?.src;
+            if (src) this.openAvatarCropper(src, 'edit');
+        }
+    },
+
+    openAvatarCropper(srcUrl, mode) {
+        const modal = document.getElementById('avatarCropperModal');
+        const imgEl = document.getElementById('cropperImg');
+        if (!modal || !imgEl) return;
+
+        this.cropState.mode = mode;
+        this.cropState.srcUrl = srcUrl;
+        this.cropState.x = 0;
+        this.cropState.y = 0;
+
+        const loader = new Image();
+        loader.crossOrigin = 'anonymous';
+        loader.onload = () => {
+            this.cropState.imgObj = loader;
+            const stageSize = document.getElementById('cropperStage')?.clientWidth || 270;
+            const minSide = Math.min(loader.naturalWidth || 270, loader.naturalHeight || 270);
+            const initialZoom = stageSize / minSide;
+            this.cropState.zoom = Math.max(0.4, Math.min(3.5, initialZoom));
+
+            const slider = document.getElementById('cropZoomSlider');
+            if (slider) slider.value = this.cropState.zoom.toFixed(2);
+
+            imgEl.src = srcUrl;
+            this.updateCropperTransform();
+            modal.classList.remove('hidden');
+        };
+        loader.src = srcUrl;
+    },
+
+    closeAvatarCropper() {
+        document.getElementById('avatarCropperModal')?.classList.add('hidden');
+    },
+
+    resetCropTransform() {
+        const loader = this.cropState.imgObj;
+        const stageSize = document.getElementById('cropperStage')?.clientWidth || 270;
+        if (loader) {
+            const minSide = Math.min(loader.naturalWidth || stageSize, loader.naturalHeight || stageSize);
+            this.cropState.zoom = Math.max(0.4, Math.min(3.5, stageSize / minSide));
+        } else {
+            this.cropState.zoom = 1;
+        }
+        this.cropState.x = 0;
+        this.cropState.y = 0;
+        const slider = document.getElementById('cropZoomSlider');
+        if (slider) slider.value = this.cropState.zoom.toFixed(2);
+        this.updateCropperTransform();
+    },
+
+    setCropZoom(val) {
+        this.cropState.zoom = Math.max(0.4, Math.min(3.5, parseFloat(val) || 1));
+        this.updateCropperTransform();
+    },
+
+    stepCropZoom(delta) {
+        const next = Math.max(0.4, Math.min(3.5, this.cropState.zoom + delta));
+        this.cropState.zoom = next;
+        const slider = document.getElementById('cropZoomSlider');
+        if (slider) slider.value = next.toFixed(2);
+        this.updateCropperTransform();
+    },
+
+    updateCropperTransform() {
+        const imgEl = document.getElementById('cropperImg');
+        if (!imgEl) return;
+        const { x, y, zoom } = this.cropState;
+        imgEl.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${zoom})`;
+    },
+
+    bindCropperEvents() {
+        const stage = document.getElementById('cropperStage');
+        if (!stage) return;
+
+        // Ratón
+        stage.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            this.cropState.dragging = true;
+            this.cropState.startX = e.clientX - this.cropState.x;
+            this.cropState.startY = e.clientY - this.cropState.y;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!this.cropState.dragging) return;
+            this.cropState.x = e.clientX - this.cropState.startX;
+            this.cropState.y = e.clientY - this.cropState.startY;
+            this.updateCropperTransform();
+        });
+
+        window.addEventListener('mouseup', () => {
+            this.cropState.dragging = false;
+        });
+
+        stage.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.1 : -0.1;
+            this.stepCropZoom(delta);
+        }, { passive: false });
+
+        // Pantalla táctil (1 dedo arrastrar, 2 dedos zoom)
+        stage.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+                this.cropState.dragging = true;
+                this.cropState.startX = e.touches[0].clientX - this.cropState.x;
+                this.cropState.startY = e.touches[0].clientY - this.cropState.y;
+            } else if (e.touches.length === 2) {
+                this.cropState.dragging = false;
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                this.cropState.pinchStartDist = Math.hypot(dx, dy);
+                this.cropState.pinchStartZoom = this.cropState.zoom;
+            }
+        }, { passive: true });
+
+        stage.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            if (e.touches.length === 1 && this.cropState.dragging) {
+                this.cropState.x = e.touches[0].clientX - this.cropState.startX;
+                this.cropState.y = e.touches[0].clientY - this.cropState.startY;
+                this.updateCropperTransform();
+            } else if (e.touches.length === 2 && this.cropState.pinchStartDist > 0) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const dist = Math.hypot(dx, dy);
+                const scaleFactor = dist / this.cropState.pinchStartDist;
+                this.setCropZoom(this.cropState.pinchStartZoom * scaleFactor);
+                const slider = document.getElementById('cropZoomSlider');
+                if (slider) slider.value = this.cropState.zoom.toFixed(2);
+            }
+        }, { passive: false });
+
+        stage.addEventListener('touchend', () => {
+            this.cropState.dragging = false;
+            this.cropState.pinchStartDist = 0;
+        });
+    },
+
+    applyAvatarCrop() {
+        const img = this.cropState.imgObj;
+        const stage = document.getElementById('cropperStage');
+        if (!img || !stage) return;
+
+        const stageSize = stage.clientWidth || 270;
+        const outputSize = 360;
+        const ratio = outputSize / stageSize;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = outputSize;
+        canvas.height = outputSize;
+        const ctx = canvas.getContext('2d');
+
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, outputSize, outputSize);
+
+        ctx.save();
+        ctx.translate(outputSize / 2 + this.cropState.x * ratio, outputSize / 2 + this.cropState.y * ratio);
+        ctx.scale(this.cropState.zoom * ratio, this.cropState.zoom * ratio);
+        ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+        ctx.restore();
+
+        const croppedDataUrl = canvas.toDataURL('image/jpeg', 0.88);
+        canvas.toBlob((blob) => {
+            if (!blob) return;
+            const croppedFile = new File([blob], 'avatar_cropped.jpg', { type: 'image/jpeg' });
+            if (this.cropState.mode === 'reg') {
+                this.pendingRegAvatarFile = croppedFile;
+                const prev = document.getElementById('regFotoPreview');
+                if (prev) prev.src = croppedDataUrl;
+                document.getElementById('btnRecropReg')?.classList.remove('hidden');
+            } else {
+                this.pendingAvatarFile = croppedFile;
+                const prev = document.getElementById('editFotoPreview');
+                if (prev) prev.src = croppedDataUrl;
+            }
+            this.closeAvatarCropper();
+        }, 'image/jpeg', 0.88);
+    },
+
+    /* --- REGISTRO --- */
     openReg() {
         const regBox = document.getElementById('regBox');
-        if (!regBox) {
-            alert("No se encontró el panel de registro en index.html.");
-            return;
-        }
+        if (!regBox) return;
+        this.showSessionNotice("");
+        this.pendingRegAvatarFile = null;
+        this.regRawDataUrl = null;
         document.getElementById('loginBox')?.classList.add('hidden');
         document.getElementById('welcomeBox')?.classList.add('hidden');
+        document.getElementById('btnRecropReg')?.classList.add('hidden');
         ['regNombre', 'regUser', 'regCorreo', 'regPass', 'regCumple', 'regFoto'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.value = '';
@@ -72,20 +430,6 @@ const app = {
         document.getElementById('regBox')?.classList.add('hidden');
         document.getElementById('welcomeBox')?.classList.add('hidden');
         document.getElementById('loginBox')?.classList.remove('hidden');
-    },
-
-    regStep(n) {
-        if (n === 1) this.openReg();
-        else this.closeReg();
-    },
-
-    previewRegPhoto(file) {
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            document.getElementById('regFotoPreview').src = e.target.result;
-        };
-        reader.readAsDataURL(file);
     },
 
     async finishReg() {
@@ -110,7 +454,7 @@ const app = {
             password,
             user_unico: apodo,
             cumpleanos,
-            fecha_nac: 'B3.1'
+            fecha_nac: 'OFICIAL 2'
         };
 
         try {
@@ -130,9 +474,9 @@ const app = {
             }
 
             if (res.status === 'success') {
-                const foto = document.getElementById('regFoto').files[0];
-                if (foto) {
-                    try { await this.uploadPhoto(foto, data.correo); }
+                const fotoParaSubir = this.pendingRegAvatarFile || document.getElementById('regFoto').files[0];
+                if (fotoParaSubir) {
+                    try { await this.uploadPhoto(fotoParaSubir, data.correo, Boolean(this.pendingRegAvatarFile)); }
                     catch (e) { console.warn("Error subiendo foto:", e); }
                 }
                 document.getElementById('regBox').classList.add('hidden');
@@ -150,14 +494,15 @@ const app = {
         }
     },
 
-    async uploadPhoto(file, correo = null) {
-        const optimizada = await this.compressImage(file);
+    async uploadPhoto(file, correo = null, alreadyCropped = false) {
+        const optimizada = alreadyCropped ? file : await this.compressImage(file, 360, 0.88);
         const formData = new FormData();
         formData.append('foto', optimizada);
         formData.append('correo', correo || this.currentUser.correo);
         const res = await fetch('/api/upload_photo', { method: 'POST', body: formData }).then(r => r.json());
         if (res.status === 'success' && this.currentUser) {
             this.currentUser.foto = res.foto;
+            this.saveSessionState(true);
             const path = this.photoUrl(res.foto, true);
             document.getElementById('topIcon').src = path;
             document.getElementById('setFoto').src = path;
@@ -167,6 +512,7 @@ const app = {
         return res;
     },
 
+    /* --- INICIO DE SESIÓN Y SINCRONIZACIÓN --- */
     async login(isFromReg = false) {
         const email = isFromReg ? this.tempAuth.email : document.getElementById('email').value.trim().toLowerCase();
         const password = isFromReg ? this.tempAuth.pass : document.getElementById('pass').value;
@@ -177,6 +523,7 @@ const app = {
         }).then(r => r.json());
 
         if (res.status === 'success') {
+            this.showSessionNotice("");
             this.currentUser = {
                 nombre: res.nombre,
                 tipo: res.rango.toLowerCase(),
@@ -185,8 +532,13 @@ const app = {
                 user_unico: res.user_unico || '',
                 cumpleanos: res.cumpleanos || ''
             };
-            await this.sync();
-        } else { alert("Error de acceso"); }
+            this.activeUserTab = 'version';
+            this.lastActivityWrite = Date.now();
+            this.saveSessionState(true);
+            await this.sync(false);
+        } else {
+            alert("Error de acceso");
+        }
     },
 
     async sendPing(isInit = false) {
@@ -224,17 +576,18 @@ const app = {
         document.getElementById('setUserRank').innerText = this.currentUser.tipo.toUpperCase();
     },
 
-    async sync() {
+    async sync(isRefreshRestore = false) {
         document.getElementById('topIcon').classList.remove('hidden');
         this.updateProfileUI();
         document.getElementById('authView').classList.add('hidden');
+        this.startInactivityWatcher();
         await this.startHeartbeat();
         if (this.currentUser.tipo === 'admin') {
             this.view('admin');
             this.loadCode();
         } else {
             this.view('userPanel');
-            this.userTab('version');
+            this.userTab(isRefreshRestore ? (this.activeUserTab || 'version') : 'version');
         }
     },
 
@@ -249,9 +602,11 @@ const app = {
         } else if (v === 'admin') {
             document.getElementById('adminView').classList.remove('hidden');
             this.lastView = 'adminView';
+            this.saveSessionState(false);
         } else if (v === 'userPanel') {
             document.getElementById('userPanelView').classList.remove('hidden');
             this.lastView = 'userPanelView';
+            this.saveSessionState(false);
         } else if (v === 'back') {
             this.closeEditProfile();
             document.getElementById('settingsView').classList.add('hidden');
@@ -262,8 +617,9 @@ const app = {
     openEditProfile() {
         if (!this.currentUser) return;
         this.pendingAvatarFile = null;
+        this.editRawDataUrl = this.photoUrl(this.currentUser.foto);
         document.getElementById('editFotoInput').value = '';
-        document.getElementById('editFotoPreview').src = this.photoUrl(this.currentUser.foto);
+        document.getElementById('editFotoPreview').src = this.editRawDataUrl;
         document.getElementById('editNombre').value = this.currentUser.nombre || '';
         document.getElementById('editApodo').value = this.currentUser.user_unico || '';
         document.getElementById('editCumple').value = this.currentUser.cumpleanos || '';
@@ -276,16 +632,6 @@ const app = {
         this.pendingAvatarFile = null;
         document.getElementById('settingsEditView').classList.add('hidden');
         document.getElementById('settingsMainView').classList.remove('hidden');
-    },
-
-    previewEditPhoto(file) {
-        if (!file) return;
-        this.pendingAvatarFile = file;
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            document.getElementById('editFotoPreview').src = e.target.result;
-        };
-        reader.readAsDataURL(file);
     },
 
     async saveProfile() {
@@ -318,11 +664,7 @@ const app = {
             try {
                 res = JSON.parse(raw);
             } catch (parseErr) {
-                if (response.status === 404) {
-                    alert("Falta actualizar servidor.py en GitHub (error 404).");
-                } else {
-                    alert(`Error del servidor (${response.status}). Revisa que servidor.py esté actualizado en GitHub.`);
-                }
+                alert(`Error del servidor (${response.status}).`);
                 return;
             }
 
@@ -336,12 +678,13 @@ const app = {
             this.currentUser.cumpleanos = res.user.cumpleanos || '';
 
             if (this.pendingAvatarFile) {
-                const up = await this.uploadPhoto(this.pendingAvatarFile, this.currentUser.correo);
+                const up = await this.uploadPhoto(this.pendingAvatarFile, this.currentUser.correo, true);
                 if (up.status !== 'success') {
                     alert("Datos guardados, pero hubo un error con la foto: " + (up.message || ""));
                 }
             }
 
+            this.saveSessionState(true);
             this.updateProfileUI();
             this.closeEditProfile();
 
@@ -358,6 +701,7 @@ const app = {
         }
     },
 
+    /* --- NAVEGACIÓN DEL PANEL DE USUARIO --- */
     userTab(tab) {
         const tabs = {
             version: { btn: 'navVersion', sec: 'userSecVersion' },
@@ -365,6 +709,10 @@ const app = {
             images: { btn: 'navImages', sec: 'userSecImages' },
             math: { btn: 'navMath', sec: 'userSecMath' }
         };
+        if (!tabs[tab]) tab = 'version';
+        this.activeUserTab = tab;
+        this.saveSessionState(false);
+
         Object.values(tabs).forEach(t => {
             document.getElementById(t.btn).classList.remove('active');
             document.getElementById(t.sec).classList.add('hidden');
@@ -375,6 +723,7 @@ const app = {
         if (tab === 'images') this.loadUserImages();
     },
 
+    /* --- IMÁGENES SUBIDAS --- */
     async loadUserImages() {
         const panel = document.getElementById('imagesGalleryPanel');
         if (!panel || !this.currentUser) return;
@@ -487,6 +836,7 @@ const app = {
         document.getElementById('imageLightbox').classList.add('hidden');
     },
 
+    /* --- NOTAS --- */
     getNotesKey() {
         return `logic_notes_${this.currentUser?.correo || 'guest'}`;
     },
@@ -529,7 +879,7 @@ const app = {
         }
         const seen = parseInt(u.last_seen, 10);
         if (!seen) return false;
-        return (this.serverNow - seen) <= 120;
+        return (this.serverNow - seen) <= 600;
     },
 
     formatLastSeen(lastSeenStr) {
@@ -566,6 +916,7 @@ const app = {
         `).join('');
     },
 
+    /* --- PANEL DE ADMINISTRACIÓN --- */
     async loadCode() {
         const file = document.getElementById('fileSel').value;
         const editorBox = document.getElementById('codeEditorContainer');
@@ -683,7 +1034,7 @@ const app = {
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${statusHtml}</td>
-                    <td>${this.escapeHtml(u.fecha_nac || 'B3.1')}${cumpleText}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'OFICIAL 2')}${cumpleText}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
@@ -741,6 +1092,7 @@ const app = {
         }
     },
 
+    /* --- CALCULADORA LÓGICA --- */
     logic(val) {
         const disp = document.getElementById('logicDisplay');
         if (val === 'C') { disp.value = ''; document.getElementById('tableResult').innerHTML = ''; }
