@@ -3,6 +3,9 @@ const app = {
     lastView: 'authView',
     tempAuth: null,
     usersCache: [],
+    serverNow: Math.floor(Date.now() / 1000),
+    pingTimer: null,
+    usersRefreshTimer: null,
 
     init() { console.log("Logic System Beta 2.11 Online"); },
 
@@ -77,11 +80,28 @@ const app = {
 
         if (res.status === 'success') {
             this.currentUser = { nombre: res.nombre, tipo: res.rango.toLowerCase(), foto: res.foto, correo: res.correo };
-            this.sync();
+            await this.sync();
         } else { alert("Error de acceso"); }
     },
 
-    sync() {
+    async sendPing(isInit = false) {
+        if (!this.currentUser) return;
+        try {
+            await fetch('/api/ping', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ correo: this.currentUser.correo, init: isInit })
+            });
+        } catch (e) {}
+    },
+
+    async startHeartbeat() {
+        if (this.pingTimer) clearInterval(this.pingTimer);
+        await this.sendPing(true);
+        this.pingTimer = setInterval(() => this.sendPing(false), 60000);
+    },
+
+    async sync() {
         document.getElementById('topIcon').classList.remove('hidden');
         const path = this.photoUrl(this.currentUser.foto);
         document.getElementById('topIcon').src = path;
@@ -89,6 +109,7 @@ const app = {
         document.getElementById('setNombre').innerText = this.currentUser.nombre;
         document.getElementById('setUserRank').innerText = this.currentUser.tipo.toUpperCase();
         document.getElementById('authView').classList.add('hidden');
+        await this.startHeartbeat();
         if (this.currentUser.tipo === 'admin') {
             this.view('admin');
             this.loadCode();
@@ -159,6 +180,28 @@ const app = {
             .replace(/"/g, '&quot;');
     },
 
+    isUserOnline(u) {
+        if (this.currentUser && u.correo && u.correo.toLowerCase() === this.currentUser.correo.toLowerCase()) {
+            return true;
+        }
+        const seen = parseInt(u.last_seen, 10);
+        if (!seen) return false;
+        return (this.serverNow - seen) <= 120;
+    },
+
+    formatLastSeen(lastSeenStr) {
+        const seen = parseInt(lastSeenStr, 10);
+        if (!seen) return 'Nunca conectado';
+        const diff = Math.max(0, this.serverNow - seen);
+        if (diff < 60) return 'Hace unos segundos';
+        const mins = Math.floor(diff / 60);
+        if (mins < 60) return `Hace ${mins} min`;
+        const hours = Math.floor(mins / 60);
+        if (hours < 24) return `Hace ${hours} h ${mins % 60} min`;
+        const d = new Date(seen * 1000);
+        return d.toLocaleString('es-MX', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    },
+
     renderNotes() {
         const container = document.getElementById('notesList');
         const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]');
@@ -189,9 +232,19 @@ const app = {
             editorBox.classList.add('hidden');
             usersBox.classList.remove('hidden');
             await this.loadUsers();
+            if (this.usersRefreshTimer) clearInterval(this.usersRefreshTimer);
+            this.usersRefreshTimer = setInterval(() => {
+                if (document.getElementById('fileSel')?.value === 'users') {
+                    this.loadUsers(true);
+                }
+            }, 25000);
             return;
         }
 
+        if (this.usersRefreshTimer) {
+            clearInterval(this.usersRefreshTimer);
+            this.usersRefreshTimer = null;
+        }
         usersBox.classList.add('hidden');
         editorBox.classList.remove('hidden');
 
@@ -203,18 +256,35 @@ const app = {
         if (res.status === 'success') document.getElementById('editor').value = res.content;
     },
 
-    async loadUsers() {
+    async loadUsers(silent = false) {
         const tbody = document.getElementById('usersTableBody');
-        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">Cargando usuarios...</td></tr>';
+        if (!silent) {
+            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;">Cargando usuarios...</td></tr>';
+        }
 
-        const res = await fetch('/api/admin/users', { method: 'POST' }).then(r => r.json());
+        const res = await fetch('/api/admin/users', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ correo: this.currentUser?.correo || '' })
+        }).then(r => r.json());
+
         if (res.status === 'success') {
             this.usersCache = res.users;
+            this.serverNow = res.server_now || Math.floor(Date.now() / 1000);
+
             document.getElementById('statTotalUsers').innerText = res.users.length;
             document.getElementById('statTotalAdmins').innerText = res.users.filter(u => u.rango.toLowerCase() === 'admin').length;
+            document.getElementById('statOnlineUsers').innerText = res.users.filter(u => this.isUserOnline(u)).length;
+
+            const badge = document.getElementById('dbModeBadge');
+            if (badge && res.db_mode) {
+                badge.innerText = `DB: ${res.db_mode}`;
+                badge.className = `db-badge ${res.db_mode.includes('TURSO') ? 'db-turso' : 'db-local'}`;
+            }
+
             this.renderUsers();
-        } else {
-            tbody.innerHTML = `<tr><td colspan="8" style="color:red; text-align:center;">Error: ${res.message}</td></tr>`;
+        } else if (!silent) {
+            tbody.innerHTML = `<tr><td colspan="9" style="color:red; text-align:center;">Error: ${res.message}</td></tr>`;
         }
     },
 
@@ -229,13 +299,25 @@ const app = {
         );
 
         if (filtrados.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#888;">No se encontraron usuarios</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:#888;">No se encontraron usuarios</td></tr>';
             return;
         }
 
         tbody.innerHTML = filtrados.map(u => {
             const isAdmin = u.rango.toLowerCase() === 'admin';
             const isProtected = u.correo === 'avion18040@gmail.com' || (this.currentUser && u.correo === this.currentUser.correo);
+            const online = this.isUserOnline(u);
+            const activeMins = parseInt(u.active_minutes, 10) || 0;
+
+            const statusHtml = online
+                ? `<div class="status-box">
+                        <div class="status-line" style="color:#00e676;"><span class="dot-online"></span> EN LÍNEA</div>
+                        <div class="status-sub">${activeMins > 0 ? activeMins + ' min activo' : 'Recién conectado'}</div>
+                   </div>`
+                : `<div class="status-box">
+                        <div class="status-line" style="color:#888;"><span class="dot-offline"></span> DESCONECTADO</div>
+                        <div class="status-sub">Última vez: ${this.formatLastSeen(u.last_seen)}</div>
+                   </div>`;
 
             const actionButtons = isProtected
                 ? `<span style="color:#666; font-size:0.85rem;">CUENTA PROTEGIDA</span>`
@@ -256,6 +338,7 @@ const app = {
                     <td style="color:var(--blue-light);">@${this.escapeHtml(u.user_unico)}</td>
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
+                    <td>${statusHtml}</td>
                     <td>${this.escapeHtml(u.fecha_nac || 'G1.0')}</td>
                     <td>${actionButtons}</td>
                 </tr>
