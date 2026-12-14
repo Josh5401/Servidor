@@ -82,16 +82,19 @@ const app = {
         try {
             saved = localStorage.getItem(THEME_KEY) || 'auto';
         } catch (e) {}
-        this.setThemeMode(saved, false);
 
         if (window.matchMedia) {
             const mq = window.matchMedia('(prefers-color-scheme: light)');
-            const handler = () => {
-                if (this.themeMode === 'auto') this.applyEffectiveTheme('auto');
+            const onSystemChange = () => {
+                let current = 'auto';
+                try { current = localStorage.getItem(THEME_KEY) || this.themeMode || 'auto'; } catch (e) { current = this.themeMode || 'auto'; }
+                if (current === 'auto') this.applyEffectiveTheme('auto');
             };
-            if (mq.addEventListener) mq.addEventListener('change', handler);
-            else if (mq.addListener) mq.addListener(handler);
+            if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onSystemChange);
+            else if (typeof mq.addListener === 'function') mq.addListener(onSystemChange);
         }
+
+        this.setThemeMode(saved, false);
     },
 
     setThemeMode(mode, persist = true) {
@@ -111,13 +114,14 @@ const app = {
         } else if (mode === 'auto') {
             isLight = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
         }
+        document.documentElement.classList.toggle('light-mode', isLight);
         document.body.classList.toggle('light-mode', isLight);
     },
 
     updateThemeButtonsUI() {
-        document.getElementById('themeBtnDark')?.classList.toggle('active', this.themeMode === 'dark');
-        document.getElementById('themeBtnLight')?.classList.toggle('active', this.themeMode === 'light');
-        document.getElementById('themeBtnAuto')?.classList.toggle('active', this.themeMode === 'auto');
+        document.querySelectorAll('[data-theme-btn]').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-theme-btn') === this.themeMode);
+        });
     },
 
     async init() {
@@ -2412,7 +2416,7 @@ const app = {
     async deleteUser(id) {
         const usuario = this.usersCache.find(u => u.id === id);
         const nombre = usuario ? usuario.nombre : `#${id}`;
-        if (!confirm(`¿Eliminar permanentemente al usuario "${nombre}"? Esta acción no se puede deshacer.`)) return;
+        if (!confirm(`¿Eliminar permanentemente al usuario "${nombre}"? Esta acción no se deshacer.`)) return;
 
         const res = await this.postJson('/api/admin/delete_user', { id });
 
