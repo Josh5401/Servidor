@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LOGIC SYSTEM - BETA 2.2</title>
+    <title>LOGIC SYSTEM - BETA 3</title>
     <style>
         :root { 
             --blue-dark: #1a2a6c; --blue-light: #2d5bff; --danger: #800000;
@@ -29,7 +29,7 @@
         .btn-animated:disabled { opacity: 0.55; cursor: not-allowed; }
         .hidden { display: none !important; }
 
-        /* --- AJUSTES, EDITOR DE PERFIL Y REGISTRO (BETA 2.2) --- */
+        /* --- AJUSTES, EDITOR DE PERFIL Y REGISTRO (BETA 3) --- */
         .settings-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 5000; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(10px); padding: 16px; overflow-y: auto; }
         .settings-container { display: flex; gap: 35px; align-items: center; width: 760px; max-width: 95vw; background: var(--panel-bg); border-radius: 30px; padding: 34px; border: 1px solid var(--blue-light); box-shadow: 0 20px 50px rgba(0,0,0,0.7); }
         .settings-left { display: flex; flex-direction: column; align-items: flex-start; min-width: 210px; }
@@ -122,11 +122,11 @@
     </style>
 </head>
 <body>
-    <div class="title-bar">LOGIC SYSTEM - BETA 2.2</div>
+    <div class="title-bar">LOGIC SYSTEM - BETA 3</div>
     <img id="topIcon" src="/uploads/default.png" class="user-icon hidden" onclick="app.view('settings')">
 
     <div id="authView" class="split-container">
-        <div class="dev-side"><div class="dev-box"><h1>B2.2</h1><p>Beta Version</p></div></div>
+        <div class="dev-side"><div class="dev-box"><h1>B3</h1><p>Beta Version</p></div></div>
         <div style="flex:1; width:100%;">
             <!-- INICIO DE SESIÓN -->
             <div id="loginBox" class="glass-panel" style="max-width:480px; margin:auto;">
@@ -137,9 +137,9 @@
                 <p style="text-align:center; margin-top:20px; cursor:pointer; color:var(--blue-light);" onclick="app.openReg()">NUEVO REGISTRO</p>
             </div>
 
-            <!-- PANEL CREAR NUEVO USUARIO (MISMO DISEÑO QUE EDITAR PERFIL) -->
+            <!-- PANEL CREAR NUEVO USUARIO (BETA 3) -->
             <div id="regBox" class="edit-panel-box hidden" style="margin:auto;">
-                <h2 class="edit-title">CREAR NUEVO USUARIO — B2.2</h2>
+                <h2 class="edit-title">CREAR NUEVO USUARIO — B3</h2>
 
                 <div class="edit-avatar-wrap">
                     <img id="regFotoPreview" src="/uploads/default.png" class="edit-avatar-preview" onclick="document.getElementById('regFoto').click()">
@@ -197,7 +197,7 @@
 
         <!-- SUBPANEL DE EDICIÓN DE PERFIL -->
         <div id="settingsEditView" class="edit-panel-box hidden">
-            <h2 class="edit-title">EDITAR PERFIL — B2.2</h2>
+            <h2 class="edit-title">EDITAR PERFIL — B3</h2>
 
             <div class="edit-avatar-wrap">
                 <img id="editFotoPreview" src="" class="edit-avatar-preview" onclick="document.getElementById('editFotoInput').click()">
@@ -275,7 +275,7 @@
             <div class="sidebar-header">MENÚ DE USUARIO</div>
             <button id="navVersion" class="nav-item active" onclick="app.userTab('version')">
                 <span>NUEVA VERSIÓN</span>
-                <span class="nav-tag">B2.2</span>
+                <span class="nav-tag">B3</span>
             </button>
             <button id="navNotes" class="nav-item" onclick="app.userTab('notes')">
                 <span>NOTAS</span>
@@ -291,13 +291,13 @@
             <!-- 1. SECCIÓN NUEVA VERSIÓN -->
             <section id="userSecVersion" class="glass-panel section-card">
                 <div class="version-banner">
-                    <h3>LOGIC SYSTEM — BETA 2.2</h3>
-                    <p>Personalización de perfil • Base de datos en la nube activa</p>
+                    <h3>LOGIC SYSTEM — BETA 3</h3>
+                    <p>Personalización completa • Registro unificado • Base de datos en la nube</p>
                 </div>
                 <div class="changelog-list">
                     <div class="changelog-item">
-                        <h4>NUEVO PANEL DE REGISTRO Y EDITOR DE PERFIL (B2.2)</h4>
-                        <p>Crea tu cuenta con foto, apodo y cumpleaños en una sola vista, o toca tu foto en ajustes y presiona EDITAR PERFIL para modificarlos.</p>
+                        <h4>NUEVO REGISTRO UNIFICADO Y EDITOR DE PERFIL (B3)</h4>
+                        <p>Crea tu cuenta con foto, apodo y cumpleaños en un solo panel, o toca tu foto en ajustes y presiona EDITAR PERFIL para actualizarlos.</p>
                     </div>
                     <div class="changelog-item">
                         <h4>MENÚ LATERAL MODULAR</h4>
@@ -340,6 +340,9 @@
         </main>
     </div>
 
+    <script src="/static/js/main.js?v=3.0"></script>
+</body>
+</html>
     <script src="/static/js/main.js?v=2.2.1"></script>
 </body>
 </html>
