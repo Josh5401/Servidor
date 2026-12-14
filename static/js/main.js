@@ -1,8 +1,9 @@
 const SESSION_KEY = 'logic_system_session_v2';
+const THEME_KEY = 'joshi_archive_theme_mode';
 const INACTIVITY_LIMIT_MS = 10 * 60 * 1000; // 10 minutos
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024; // 100 MB máximo por archivo completo
 
-// Icono SVG de audio por defecto (reemplaza la silueta de persona en el panel de subida y reproductor)
+// Icono SVG de audio por defecto
 const AUDIO_DEFAULT_ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">' +
     '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
@@ -17,9 +18,11 @@ const AUDIO_DEFAULT_ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
 
 const app = {
     currentUser: null,
-    lastView: 'authView',
+    lastView: 'userPanelView',
     activeUserTab: 'version',
+    themeMode: 'auto',
     tempAuth: null,
+    pendingDownloadAudioId: null,
     usersCache: [],
     serverNow: Math.floor(Date.now() / 1000),
     pingTimer: null,
@@ -51,7 +54,7 @@ const app = {
     // Estado del módulo de Audio y Carpetas
     audioFoldersCache: [],
     userAudiosCache: [],
-    selectedFolderFilter: 'all', // 'all' | 'none' | folder_id
+    selectedFolderFilter: 'all',
     selectedFolderColor: '#b388ff',
     currentAudioCoverData: '',
     currentPlayingAudio: null,
@@ -73,8 +76,53 @@ const app = {
         }
     },
 
+    /* --- SISTEMA DE TEMA (NOCHE / BLANCO / ADAPTATIVO) --- */
+    initTheme() {
+        let saved = 'auto';
+        try {
+            saved = localStorage.getItem(THEME_KEY) || 'auto';
+        } catch (e) {}
+        this.setThemeMode(saved, false);
+
+        if (window.matchMedia) {
+            const mq = window.matchMedia('(prefers-color-scheme: light)');
+            const handler = () => {
+                if (this.themeMode === 'auto') this.applyEffectiveTheme('auto');
+            };
+            if (mq.addEventListener) mq.addEventListener('change', handler);
+            else if (mq.addListener) mq.addListener(handler);
+        }
+    },
+
+    setThemeMode(mode, persist = true) {
+        if (!['dark', 'light', 'auto'].includes(mode)) mode = 'auto';
+        this.themeMode = mode;
+        if (persist) {
+            try { localStorage.setItem(THEME_KEY, mode); } catch (e) {}
+        }
+        this.applyEffectiveTheme(mode);
+        this.updateThemeButtonsUI();
+    },
+
+    applyEffectiveTheme(mode) {
+        let isLight = false;
+        if (mode === 'light') {
+            isLight = true;
+        } else if (mode === 'auto') {
+            isLight = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+        }
+        document.body.classList.toggle('light-mode', isLight);
+    },
+
+    updateThemeButtonsUI() {
+        document.getElementById('themeBtnDark')?.classList.toggle('active', this.themeMode === 'dark');
+        document.getElementById('themeBtnLight')?.classList.toggle('active', this.themeMode === 'light');
+        document.getElementById('themeBtnAuto')?.classList.toggle('active', this.themeMode === 'auto');
+    },
+
     async init() {
-        console.log("Joshi Archive Beta 261412.2 Online");
+        console.log("Joshi Archive Beta 4.1 Online");
+        this.initTheme();
         this.applyVersionColors();
         this.bindCropperEvents();
         this.bindActivityListeners();
@@ -82,7 +130,66 @@ const app = {
         if (coverPrev) coverPrev.src = AUDIO_DEFAULT_ICON;
         const npCov = document.getElementById('npCover');
         if (npCov) npCov.src = AUDIO_DEFAULT_ICON;
-        await this.restoreSessionIfValid();
+
+        const restored = await this.restoreSessionIfValid();
+        if (!restored) {
+            this.enterGuestHome();
+        }
+    },
+
+    enterGuestHome(noticeMsg = '') {
+        this.currentUser = null;
+        this.updateProfileUI();
+        document.getElementById('topIcon')?.classList.remove('hidden');
+        document.getElementById('authView')?.classList.add('hidden');
+        document.getElementById('adminView')?.classList.add('hidden');
+        document.getElementById('settingsView')?.classList.add('hidden');
+        document.getElementById('userPanelView')?.classList.remove('hidden');
+        this.lastView = 'userPanelView';
+        this.userTab(this.activeUserTab || 'version');
+        if (noticeMsg) {
+            this.showSessionNotice(noticeMsg);
+        }
+    },
+
+    returnToPublicHome() {
+        document.getElementById('authView')?.classList.add('hidden');
+        this.closeReg();
+        document.getElementById('topIcon')?.classList.remove('hidden');
+        if (this.currentUser && this.currentUser.tipo === 'admin') {
+            this.view('admin');
+        } else {
+            this.view('userPanel');
+        }
+    },
+
+    openAuthFromIcon(mode = 'login', noticeMsg = '') {
+        document.getElementById('settingsView')?.classList.add('hidden');
+        document.getElementById('userPanelView')?.classList.add('hidden');
+        document.getElementById('adminView')?.classList.add('hidden');
+        document.getElementById('authView')?.classList.remove('hidden');
+
+        if (mode === 'register') {
+            this.openReg();
+        } else {
+            this.closeReg();
+        }
+        this.showSessionNotice(noticeMsg);
+    },
+
+    goToAdminPanel() {
+        if (!this.isAdmin()) return;
+        document.getElementById('settingsView')?.classList.add('hidden');
+        this.view('admin');
+        this.loadCode();
+    },
+
+    onSettingsAvatarClick() {
+        if (this.currentUser) {
+            this.openEditProfile();
+        } else {
+            this.openAuthFromIcon('login');
+        }
     },
 
     async postJson(url, payload) {
@@ -214,13 +321,13 @@ const app = {
 
     async restoreSessionIfValid() {
         const state = this.readSessionState();
-        if (!state || !state.user) return;
+        if (!state || !state.user) return false;
 
         const elapsed = Date.now() - (state.lastActivity || 0);
         if (elapsed >= INACTIVITY_LIMIT_MS) {
             this.clearSessionState();
-            this.showSessionNotice("La sesión anterior se cerró automáticamente por 10 minutos de inactividad.");
-            return;
+            this.enterGuestHome();
+            return true;
         }
 
         this.currentUser = state.user;
@@ -228,6 +335,7 @@ const app = {
         this.lastActivityWrite = Date.now();
         this.saveSessionState(true);
         await this.sync(true);
+        return true;
     },
 
     showSessionNotice(msg) {
@@ -245,9 +353,7 @@ const app = {
     logout(reason = 'manual') {
         this.clearSessionState();
         this.currentUser = null;
-        this.audioFoldersCache = [];
-        this.userAudiosCache = [];
-        this.feedbackCache = [];
+        this.pendingDownloadAudioId = null;
         this.currentPlayingAudio = null;
         if (this.pingTimer) clearInterval(this.pingTimer);
         if (this.usersRefreshTimer) clearInterval(this.usersRefreshTimer);
@@ -257,16 +363,14 @@ const app = {
         if (player) { player.pause(); player.src = ''; }
         document.getElementById('nowPlayingBar')?.classList.add('hidden');
 
-        ['settingsView', 'adminView', 'userPanelView', 'topIcon', 'avatarCropperModal', 'imageLightbox', 'folderModal', 'audioModal'].forEach(id => {
+        ['settingsView', 'adminView', 'authView', 'avatarCropperModal', 'imageLightbox', 'folderModal', 'audioModal'].forEach(id => {
             document.getElementById(id)?.classList.add('hidden');
         });
-        document.getElementById('authView')?.classList.remove('hidden');
         this.closeReg();
+        this.enterGuestHome();
 
         if (reason === 'inactivity') {
-            this.showSessionNotice("Tu sesión se cerró por 10 minutos de inactividad.");
-        } else {
-            this.showSessionNotice("");
+            alert("Tu sesión se cerró automáticamente por 10 minutos de inactividad.");
         }
     },
 
@@ -568,7 +672,7 @@ const app = {
             password,
             user_unico: apodo,
             cumpleanos,
-            fecha_nac: 'BETA 261412.2'
+            fecha_nac: 'BETA 4.1'
         };
 
         try {
@@ -579,10 +683,8 @@ const app = {
                     try { await this.uploadPhoto(fotoParaSubir, data.correo, Boolean(this.pendingRegAvatarFile)); }
                     catch (e) { console.warn("Error subiendo foto:", e); }
                 }
-                document.getElementById('regBox').classList.add('hidden');
-                document.getElementById('welcomeBox').classList.remove('hidden');
-                document.getElementById('welcomeMsg').innerText = data.nombre;
                 this.tempAuth = { email: data.correo, pass: data.password };
+                await this.login(true);
             } else {
                 alert("Error en registro: " + (res.message || "Intenta de nuevo"));
             }
@@ -632,12 +734,17 @@ const app = {
                 user_unico: res.user_unico || '',
                 cumpleanos: res.cumpleanos || ''
             };
-            this.activeUserTab = 'version';
             this.lastActivityWrite = Date.now();
             this.saveSessionState(true);
             await this.sync(false);
+
+            if (this.pendingDownloadAudioId) {
+                const pendingId = this.pendingDownloadAudioId;
+                this.pendingDownloadAudioId = null;
+                await this.downloadUserAudio(pendingId);
+            }
         } else {
-            alert("Error de acceso");
+            alert("Error de acceso: correo o contraseña incorrectos.");
         }
     },
 
@@ -666,7 +773,24 @@ const app = {
     },
 
     updateProfileUI() {
-        if (!this.currentUser) return;
+        const guestBox = document.getElementById('guestAuthActions');
+        const loggedBox = document.getElementById('loggedUserActions');
+        const adminSwitchBtn = document.getElementById('btnSwitchAdminPanel');
+
+        if (!this.currentUser) {
+            document.getElementById('topIcon').src = '/uploads/default.png';
+            document.getElementById('setFoto').src = '/uploads/default.png';
+            document.getElementById('setNombre').innerText = 'Invitado';
+            document.getElementById('setApodo').innerText = 'Sin sesión iniciada';
+            document.getElementById('setCumple').innerText = 'Inicia sesión o regístrate para descargar y comentar';
+            document.getElementById('setUserRank').innerText = 'INVITADO';
+            guestBox?.classList.remove('hidden');
+            loggedBox?.classList.add('hidden');
+            adminSwitchBtn?.classList.add('hidden');
+            this.updateThemeButtonsUI();
+            return;
+        }
+
         const path = this.photoUrl(this.currentUser.foto);
         document.getElementById('topIcon').src = path;
         document.getElementById('setFoto').src = path;
@@ -674,6 +798,11 @@ const app = {
         document.getElementById('setApodo').innerText = this.currentUser.user_unico ? `@${this.currentUser.user_unico}` : '@usuario';
         document.getElementById('setCumple').innerText = `Cumpleaños: ${this.formatBirthday(this.currentUser.cumpleanos)}`;
         document.getElementById('setUserRank').innerText = this.currentUser.tipo.toUpperCase();
+
+        guestBox?.classList.add('hidden');
+        loggedBox?.classList.remove('hidden');
+        adminSwitchBtn?.classList.toggle('hidden', !this.isAdmin());
+        this.updateThemeButtonsUI();
     },
 
     async sync(isRefreshRestore = false) {
@@ -687,7 +816,7 @@ const app = {
             this.loadCode();
         } else {
             this.view('userPanel');
-            this.userTab(isRefreshRestore ? (this.activeUserTab || 'version') : 'version');
+            this.userTab(isRefreshRestore ? (this.activeUserTab || 'version') : (this.activeUserTab || 'version'));
         }
     },
 
@@ -710,12 +839,15 @@ const app = {
         } else if (v === 'back') {
             this.closeEditProfile();
             document.getElementById('settingsView').classList.add('hidden');
-            document.getElementById(this.lastView).classList.remove('hidden');
+            document.getElementById(this.lastView || 'userPanelView').classList.remove('hidden');
         }
     },
 
     openEditProfile() {
-        if (!this.currentUser) return;
+        if (!this.currentUser) {
+            this.openAuthFromIcon('login');
+            return;
+        }
         this.pendingAvatarFile = null;
         this.editRawDataUrl = this.photoUrl(this.currentUser.foto);
         document.getElementById('editFotoInput').value = '';
@@ -815,7 +947,6 @@ const app = {
             this.loadAboutMe();
         }
         if (tab === 'youtube') {
-            this.mountWorkspace('sharedYoutubeWorkspace', 'userSecYoutube');
             this.loadYoutubeFeed(false);
         }
         if (tab === 'notes') this.renderNotes();
@@ -942,7 +1073,10 @@ const app = {
     },
 
     async submitFeedback() {
-        if (!this.currentUser) return;
+        if (!this.currentUser) {
+            this.openAuthFromIcon('login', 'Inicia sesión o regístrate para publicar un comentario o sugerencia.');
+            return;
+        }
         const categoria = document.getElementById('feedbackCategory')?.value || 'Sugerencia';
         const mensaje = (document.getElementById('feedbackMessageInput')?.value || '').trim();
         if (!mensaje) return alert("Escribe un comentario o sugerencia antes de publicar.");
@@ -994,6 +1128,7 @@ const app = {
     },
 
     async deleteFeedbackItem(id) {
+        if (!this.currentUser) return;
         if (!confirm("¿Eliminar este comentario?")) return;
         try {
             const res = await this.postJson('/api/feedback/delete', {
@@ -1067,9 +1202,8 @@ const app = {
         }).join('');
     },
 
-    /* --- GESTOR DE AUDIO COMPARTIDO (ADMIN GESTIONA, TODOS REPRODUCEN Y DESCARGAN) --- */
+    /* --- GESTOR DE AUDIO COMPARTIDO (TODOS REPRODUCEN; DESCARGA REQUIERE INICIAR SESIÓN) --- */
     async loadAudioWorkspace() {
-        if (!this.currentUser) return;
         const topActions = document.getElementById('audioAdminTopActions');
         if (topActions) topActions.classList.toggle('hidden', !this.isAdmin());
 
@@ -1080,7 +1214,7 @@ const app = {
 
     async loadAudioFolders() {
         try {
-            const res = await this.postJson('/api/audio_folders/list', { correo: this.currentUser.correo });
+            const res = await this.postJson('/api/audio_folders/list', { correo: this.currentUser?.correo || '' });
             if (res.status === 'success') {
                 this.audioFoldersCache = res.folders || [];
             }
@@ -1093,7 +1227,7 @@ const app = {
             container.innerHTML = '<p class="images-empty-msg">Cargando biblioteca de audio...</p>';
         }
         try {
-            const res = await this.postJson('/api/user_audios/list', { correo: this.currentUser.correo });
+            const res = await this.postJson('/api/user_audios/list', { correo: this.currentUser?.correo || '' });
             if (res.status === 'success') {
                 this.userAudiosCache = res.audios || [];
             }
@@ -1109,11 +1243,11 @@ const app = {
         const noneActive = this.selectedFolderFilter === 'none' ? 'active' : '';
 
         let html = `
-            <div class="folder-chip ${allActive}" style="border-color:${allActive ? '#b388ff' : '#333'};" onclick="app.selectAudioFolder('all')">
+            <div class="folder-chip ${allActive}" style="border-color:${allActive ? '#b388ff' : 'var(--border-subtle)'};" onclick="app.selectAudioFolder('all')">
                 <span class="folder-dot" style="background:#b388ff;"></span>
                 <span>TODAS (${this.userAudiosCache.length})</span>
             </div>
-            <div class="folder-chip ${noneActive}" style="border-color:${noneActive ? '#888' : '#333'};" onclick="app.selectAudioFolder('none')">
+            <div class="folder-chip ${noneActive}" style="border-color:${noneActive ? '#888' : 'var(--border-subtle)'};" onclick="app.selectAudioFolder('none')">
                 <span class="folder-dot" style="background:#666;"></span>
                 <span>SIN CARPETA</span>
             </div>
@@ -1856,6 +1990,12 @@ const app = {
     },
 
     async downloadUserAudio(audioId) {
+        if (!this.currentUser) {
+            this.pendingDownloadAudioId = audioId;
+            this.openAuthFromIcon('login', 'Para descargar un archivo debes iniciar sesión o registrarte primero.');
+            return;
+        }
+
         const item = this.userAudiosCache.find(a => String(a.id) === String(audioId));
         if (!item) return;
 
@@ -1915,7 +2055,11 @@ const app = {
     /* --- IMÁGENES SUBIDAS --- */
     async loadUserImages() {
         const panel = document.getElementById('imagesGalleryPanel');
-        if (!panel || !this.currentUser) return;
+        if (!panel) return;
+        if (!this.currentUser) {
+            panel.innerHTML = '<p class="images-empty-msg">Inicia sesión o regístrate desde el icono superior derecho para subir y ver tus imágenes.</p>';
+            return;
+        }
         panel.innerHTML = '<p class="images-empty-msg">Cargando imágenes...</p>';
 
         try {
@@ -1955,7 +2099,11 @@ const app = {
     },
 
     async uploadGalleryImage(file) {
-        if (!file || !this.currentUser) return;
+        if (!this.currentUser) {
+            this.openAuthFromIcon('login', 'Inicia sesión o regístrate para subir imágenes a tu galería.');
+            return;
+        }
+        if (!file) return;
         const btn = document.getElementById('btnUploadGalleryImg');
         const inputFile = document.getElementById('galleryImageInput');
         const inputTitle = document.getElementById('galleryImageTitle');
@@ -1991,6 +2139,7 @@ const app = {
     },
 
     async deleteUserImage(id) {
+        if (!this.currentUser) return;
         if (!confirm("¿Eliminar esta imagen de tu galería?")) return;
         try {
             const res = await this.postJson('/api/user_images/delete', {
@@ -2083,7 +2232,7 @@ const app = {
         const container = document.getElementById('notesList');
         const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]');
         if (notes.length === 0) {
-            container.innerHTML = '<p style="color:#777; font-family:monospace; grid-column:1/-1; text-align:center; padding:15px;">Aún no tienes notas guardadas.</p>';
+            container.innerHTML = '<p style="color:var(--muted-text); font-family:monospace; grid-column:1/-1; text-align:center; padding:15px;">Aún no tienes notas guardadas.</p>';
             return;
         }
         container.innerHTML = notes.map(n => `
@@ -2107,14 +2256,12 @@ const app = {
         const usersBox = document.getElementById('usersListContainer');
         const audioBox = document.getElementById('adminAudioContainer');
         const aboutBox = document.getElementById('adminAboutContainer');
-        const youtubeBox = document.getElementById('adminYoutubeContainer');
         const feedbackBox = document.getElementById('adminFeedbackContainer');
 
         editorBox.classList.add('hidden');
         usersBox.classList.add('hidden');
         audioBox.classList.add('hidden');
         aboutBox?.classList.add('hidden');
-        youtubeBox?.classList.add('hidden');
         feedbackBox?.classList.add('hidden');
 
         if (file !== 'users' && this.usersRefreshTimer) {
@@ -2144,14 +2291,9 @@ const app = {
         if (file === 'about') {
             aboutBox.classList.remove('hidden');
             this.mountWorkspace('sharedAboutWorkspace', 'adminAboutContainer');
+            const editorPanel = document.getElementById('aboutAdminEditorBox');
+            if (editorPanel) editorPanel.classList.remove('hidden');
             await this.loadAboutMe();
-            return;
-        }
-
-        if (file === 'youtube') {
-            youtubeBox.classList.remove('hidden');
-            this.mountWorkspace('sharedYoutubeWorkspace', 'adminYoutubeContainer');
-            await this.loadYoutubeFeed(false);
             return;
         }
 
@@ -2215,20 +2357,20 @@ const app = {
             const isProtected = u.correo === 'avion18040@gmail.com' || (this.currentUser && u.correo === this.currentUser.correo);
             const online = this.isUserOnline(u);
             const activeMins = parseInt(u.active_minutes, 10) || 0;
-            const cumpleText = u.cumpleanos ? `<div style="font-size:0.75rem; color:#888; margin-top:3px;">Cumple: ${this.escapeHtml(this.formatBirthday(u.cumpleanos))}</div>` : '';
+            const cumpleText = u.cumpleanos ? `<div style="font-size:0.75rem; color:var(--muted-text); margin-top:3px;">Cumple: ${this.escapeHtml(this.formatBirthday(u.cumpleanos))}</div>` : '';
 
             const statusHtml = online
                 ? `<div class="status-box">
-                        <div class="status-line" style="color:#00e676;"><span class="dot-online"></span> EN LÍNEA</div>
+                        <div class="status-line" style="color:#00b85c;"><span class="dot-online"></span> EN LÍNEA</div>
                         <div class="status-sub">${activeMins > 0 ? activeMins + ' min activo' : 'Recién conectado'}</div>
                    </div>`
                 : `<div class="status-box">
-                        <div class="status-line" style="color:#888;"><span class="dot-offline"></span> DESCONECTADO</div>
+                        <div class="status-line" style="color:var(--muted-text);"><span class="dot-offline"></span> DESCONECTADO</div>
                         <div class="status-sub">Última vez: ${this.formatLastSeen(u.last_seen)}</div>
                    </div>`;
 
             const actionButtons = isProtected
-                ? `<span style="color:#666; font-size:0.85rem;">CUENTA PROTEGIDA</span>`
+                ? `<span style="color:var(--muted-text); font-size:0.85rem;">CUENTA PROTEGIDA</span>`
                 : `<div class="actions-cell">
                         <button class="btn-action ${isAdmin ? 'btn-demote' : 'btn-promote'}" onclick="app.changeRank(${u.id}, '${isAdmin ? 'User' : 'Admin'}')">
                             ${isAdmin ? 'QUITAR ADMIN' : 'DAR ADMIN'}
@@ -2247,7 +2389,7 @@ const app = {
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${statusHtml}</td>
-                    <td>${this.escapeHtml(u.fecha_nac || 'BETA 261412.2')}${cumpleText}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'BETA 4.1')}${cumpleText}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
@@ -2283,7 +2425,7 @@ const app = {
 
     async save() {
         const file = document.getElementById('fileSel').value;
-        if (['users', 'audio', 'about', 'youtube', 'feedback'].includes(file)) return;
+        if (['users', 'audio', 'about', 'feedback'].includes(file)) return;
         const content = document.getElementById('editor').value;
         const res = await this.postJson('/api/admin/save_file', { file, content });
         if (res.status === 'success') {
