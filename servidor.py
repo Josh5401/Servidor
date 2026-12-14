@@ -3,13 +3,20 @@ import sqlite3
 import os
 import shutil
 import base64
+import hashlib
+import hmac
 import json
 import time
+import urllib.parse
 import urllib.request
 import urllib.error
+from datetime import datetime, timezone
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
+
+MAX_AUDIO_BYTES = 60 * 1024 * 1024  # 60 MB máximo por archivo completo
+app.config['MAX_CONTENT_LENGTH'] = 65 * 1024 * 1024
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IS_VERCEL = os.environ.get('VERCEL') == '1'
@@ -89,7 +96,7 @@ class TursoHTTPCursor:
         )
 
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with urllib.request.urlopen(req, timeout=25) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", errors="ignore")
@@ -229,6 +236,52 @@ def ensure_audio_tables(cur):
             created_at TEXT
         )
     ''')
+
+
+def generate_s3_presigned_put(endpoint, region, bucket, access_key, secret_key, object_key, content_type, expires=900):
+    now = datetime.now(timezone.utc)
+    amz_date = now.strftime('%Y%m%dT%H%M%SZ')
+    date_stamp = now.strftime('%Y%m%d')
+    parsed = urllib.parse.urlparse(endpoint.rstrip('/'))
+    host = parsed.netloc
+    base_path = parsed.path.rstrip('/')
+    encoded_key = urllib.parse.quote(object_key, safe='/')
+    canonical_uri = f"{base_path}/{bucket}/{encoded_key}"
+
+    credential_scope = f"{date_stamp}/{region}/s3/aws4_request"
+    query_params = {
+        'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
+        'X-Amz-Credential': f"{access_key}/{credential_scope}",
+        'X-Amz-Date': amz_date,
+        'X-Amz-Expires': str(expires),
+        'X-Amz-SignedHeaders': 'content-type;host'
+    }
+    canonical_querystring = '&'.join(
+        f"{urllib.parse.quote(k, safe='')}={urllib.parse.quote(v, safe='')}"
+        for k, v in sorted(query_params.items())
+    )
+    canonical_headers = f"content-type:{content_type}\nhost:{host}\n"
+    signed_headers = "content-type;host"
+    canonical_request = (
+        f"PUT\n{canonical_uri}\n{canonical_querystring}\n"
+        f"{canonical_headers}\n{signed_headers}\nUNSIGNED-PAYLOAD"
+    )
+
+    string_to_sign = (
+        f"AWS4-HMAC-SHA256\n{amz_date}\n{credential_scope}\n"
+        f"{hashlib.sha256(canonical_request.encode('utf-8')).hexdigest()}"
+    )
+
+    def _sign(key, msg):
+        return hmac.new(key, msg.encode('utf-8'), hashlib.sha256).digest()
+
+    k_date = _sign(f"AWS4{secret_key}".encode('utf-8'), date_stamp)
+    k_region = _sign(k_date, region)
+    k_service = _sign(k_region, 's3')
+    k_signing = _sign(k_service, 'aws4_request')
+    signature = hmac.new(k_signing, string_to_sign.encode('utf-8'), hashlib.sha256).hexdigest()
+
+    return f"{parsed.scheme}://{host}{canonical_uri}?{canonical_querystring}&X-Amz-Signature={signature}"
 
 
 def touch_presence(cur, correo, is_init=False):
@@ -751,7 +804,7 @@ def delete_audio_folder():
         return jsonify({"status": "error", "message": str(e)})
 
 
-# --- GESTOR DE AUDIO Y ETIQUETAS ---
+# --- GESTOR DE AUDIO COMPLETO (HASTA 60 MB SIN FRAGMENTOS) ---
 @app.route('/api/user_audios/list', methods=['POST'])
 def list_user_audios():
     data = request.get_json(silent=True) or {}
@@ -777,41 +830,152 @@ def list_user_audios():
         return jsonify({"status": "error", "message": str(e)})
 
 
-@app.route('/api/user_audios/upload', methods=['POST'])
-def upload_user_audio():
+@app.route('/api/user_audios/prepare_upload', methods=['POST'])
+def prepare_audio_upload():
+    data = request.get_json(silent=True) or {}
+    correo = (data.get('correo') or '').strip().lower()
+    file_size = int(data.get('file_size') or 0)
+    filename = (data.get('filename') or 'audio.mp3').strip()
+    mime_type = (data.get('mime_type') or 'audio/mpeg').strip()
+
+    if not correo:
+        return jsonify({"status": "error", "message": "Correo requerido"})
+    if file_size <= 0:
+        return jsonify({"status": "error", "message": "El archivo de audio está vacío"})
+    if file_size > MAX_AUDIO_BYTES:
+        mb = round(file_size / (1024 * 1024), 1)
+        return jsonify({"status": "error", "message": f"El audio pesa {mb} MB y supera el límite máximo de 60 MB."})
+
+    # 1. Cloudinary (subida directa completa de hasta 60 MB sin pasar por Vercel)
+    cld_cloud = (os.environ.get('CLOUDINARY_CLOUD_NAME') or '').strip()
+    cld_key = (os.environ.get('CLOUDINARY_API_KEY') or '').strip()
+    cld_secret = (os.environ.get('CLOUDINARY_API_SECRET') or '').strip()
+
+    if cld_cloud and cld_key and cld_secret:
+        timestamp = str(int(time.time()))
+        folder = 'logic_system_audios'
+        to_sign = f"folder={folder}&timestamp={timestamp}{cld_secret}"
+        signature = hashlib.sha1(to_sign.encode('utf-8')).hexdigest()
+        return jsonify({
+            "status": "success",
+            "mode": "cloudinary",
+            "upload_url": f"https://api.cloudinary.com/v1_1/{cld_cloud}/auto/upload",
+            "fields": {
+                "api_key": cld_key,
+                "timestamp": timestamp,
+                "folder": folder,
+                "signature": signature
+            }
+        })
+
+    # 2. Almacenamiento compatible con S3 (Cloudflare R2 / AWS S3 / Supabase)
+    s3_endpoint = (os.environ.get('S3_ENDPOINT') or '').strip()
+    s3_bucket = (os.environ.get('S3_BUCKET') or '').strip()
+    s3_access = (os.environ.get('S3_ACCESS_KEY') or '').strip()
+    s3_secret = (os.environ.get('S3_SECRET_KEY') or '').strip()
+    s3_public = (os.environ.get('S3_PUBLIC_URL') or '').strip()
+    s3_region = (os.environ.get('S3_REGION') or 'auto').strip()
+
+    if s3_endpoint and s3_bucket and s3_access and s3_secret and s3_public:
+        ext = os.path.splitext(filename)[1].lower() or '.mp3'
+        obj_key = f"audios/{int(time.time() * 1000)}_{correo.replace('@', '_')}{ext}"
+        put_url = generate_s3_presigned_put(
+            s3_endpoint, s3_region, s3_bucket, s3_access, s3_secret, obj_key, mime_type
+        )
+        return jsonify({
+            "status": "success",
+            "mode": "s3_put",
+            "upload_url": put_url,
+            "public_url": f"{s3_public.rstrip('/')}/{obj_key}",
+            "content_type": mime_type
+        })
+
+    # 3. Modo servidor local / VPS (sin límite de 4.5 MB de Vercel)
+    if not IS_VERCEL:
+        return jsonify({"status": "success", "mode": "direct_server"})
+
+    return jsonify({
+        "status": "error",
+        "message": (
+            "Vercel bloquea archivos mayores a 4.5 MB en su servidor. "
+            "Para subir audios completos de hasta 60 MB, agrega en Vercel "
+            "(Settings -> Environment Variables): CLOUDINARY_CLOUD_NAME, "
+            "CLOUDINARY_API_KEY y CLOUDINARY_API_SECRET."
+        )
+    })
+
+
+@app.route('/api/user_audios/save_cloud', methods=['POST'])
+def save_cloud_audio():
+    data = request.get_json(silent=True) or {}
+    correo = (data.get('correo') or '').strip().lower()
+    audio_url = (data.get('audio_url') or '').strip()
+
+    if not correo or not audio_url:
+        return jsonify({"status": "error", "message": "Falta el enlace del audio subido"})
+
+    raw_folder = str(data.get('folder_id') or '').strip()
+    folder_id = int(raw_folder) if raw_folder.isdigit() else None
+    orig_name = (data.get('filename') or 'audio.mp3').strip()
+    titulo = (data.get('titulo') or '').strip() or os.path.splitext(orig_name)[0]
+    artista = (data.get('artista') or '').strip()
+    album = (data.get('album') or '').strip()
+    genero = (data.get('genero') or '').strip()
+    anio = (data.get('anio') or '').strip()
+    comentarios = (data.get('comentarios') or '').strip()
+    portada = (data.get('portada') or '').strip()
+    mime = (data.get('mime_type') or 'audio/mpeg').strip()
+    fecha_str = time.strftime("%d/%m/%Y %H:%M")
+
+    def _ins(conn):
+        cur = conn.cursor()
+        ensure_audio_tables(cur)
+        cur.execute(
+            """INSERT INTO user_audios
+               (correo, folder_id, titulo, artista, album, genero, anio, comentarios,
+                portada, audio_src, filename, mime_type, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (correo, folder_id, titulo, artista, album, genero, anio, comentarios,
+             portada, audio_url, orig_name, mime, fecha_str)
+        )
+
+    try:
+        run_db(_ins)
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/user_audios/upload_direct', methods=['POST'])
+def upload_user_audio_direct():
     audio_file = request.files.get('audio')
     correo = (request.form.get('correo') or '').strip().lower()
 
     if not audio_file or not correo:
         return jsonify({"status": "error", "message": "Selecciona un archivo de audio"})
 
+    raw_bytes = audio_file.read()
+    if len(raw_bytes) > MAX_AUDIO_BYTES:
+        return jsonify({"status": "error", "message": "El audio supera el límite máximo de 60 MB."})
+
     raw_folder = (request.form.get('folder_id') or '').strip()
     folder_id = int(raw_folder) if raw_folder.isdigit() else None
-
-    titulo = (request.form.get('titulo') or '').strip() or os.path.splitext(audio_file.filename or 'Audio')[0]
+    orig_name = audio_file.filename or 'audio.mp3'
+    titulo = (request.form.get('titulo') or '').strip() or os.path.splitext(orig_name)[0]
     artista = (request.form.get('artista') or '').strip()
     album = (request.form.get('album') or '').strip()
     genero = (request.form.get('genero') or '').strip()
     anio = (request.form.get('anio') or '').strip()
     comentarios = (request.form.get('comentarios') or '').strip()
     portada = (request.form.get('portada') or '').strip()
+    mime = audio_file.mimetype or 'audio/mpeg'
+    ext = os.path.splitext(orig_name)[1].lower() or '.mp3'
 
     try:
-        raw_bytes = audio_file.read()
-        orig_name = audio_file.filename or 'audio.mp3'
-        ext = os.path.splitext(orig_name)[1].lower() or '.mp3'
-        mime = audio_file.mimetype or 'audio/mpeg'
-
-        if USE_TURSO:
-            if len(raw_bytes) > 3200 * 1024:
-                return jsonify({"status": "error", "message": "En modo nube Turso el audio debe pesar máximo 3.2 MB"})
-            audio_src = f"data:{mime};base64,{base64.b64encode(raw_bytes).decode('utf-8')}"
-        else:
-            safe_name = f"aud_{int(time.time() * 1000)}_{correo.replace('@', '_')}{ext}"
-            ruta = os.path.join(app.config['UPLOAD_FOLDER'], safe_name)
-            with open(ruta, 'wb') as f:
-                f.write(raw_bytes)
-            audio_src = safe_name
+        safe_name = f"aud_{int(time.time() * 1000)}_{correo.replace('@', '_')}{ext}"
+        ruta = os.path.join(app.config['UPLOAD_FOLDER'], safe_name)
+        with open(ruta, 'wb') as f:
+            f.write(raw_bytes)
 
         fecha_str = time.strftime("%d/%m/%Y %H:%M")
 
@@ -824,7 +988,7 @@ def upload_user_audio():
                     portada, audio_src, filename, mime_type, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (correo, folder_id, titulo, artista, album, genero, anio, comentarios,
-                 portada, audio_src, orig_name, mime, fecha_str)
+                 portada, safe_name, orig_name, mime, fecha_str)
             )
 
         run_db(_ins)
@@ -887,7 +1051,7 @@ def delete_user_audio():
             (audio_id, correo)
         )
         row = cur.fetchone()
-        if row and row[0] and not str(row[0]).startswith('data:'):
+        if row and row[0] and not str(row[0]).startswith(('http://', 'https://', 'data:')):
             ruta = os.path.join(app.config['UPLOAD_FOLDER'], row[0])
             if os.path.exists(ruta):
                 try:
