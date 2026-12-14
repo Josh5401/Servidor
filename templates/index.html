@@ -16,11 +16,96 @@
             --border-subtle: #333333; --muted-text: #bbbbbb;
         }
         body.light-mode { 
-            --dark-bg: #f0f2f5; --text-main: #141414; 
-            --glass: rgba(255, 255, 255, 0.95); --panel-bg: rgba(255, 255, 255, 0.96);
-            --card-bg: rgba(244, 246, 249, 0.96); --input-bg: #ffffff;
-            --border-subtle: #cccccc; --muted-text: #555555;
+            --dark-bg: #eef0f4; --text-main: #141418; 
+            --glass: rgba(255, 255, 255, 0.95); --panel-bg: rgba(255, 255, 255, 0.97);
+            --card-bg: #ffffff; --input-bg: #ffffff;
+            --border-subtle: #d0d7e2; --muted-text: #4a5160;
+            color-scheme: light;
         }
+        body.light-mode input,
+        body.light-mode select,
+        body.light-mode textarea {
+            background: #ffffff !important;
+            color: #141418 !important;
+            border-color: #cbd2df !important;
+            color-scheme: light;
+        }
+        body.light-mode .glass-panel,
+        body.light-mode .nav-item,
+        body.light-mode .changelog-item,
+        body.light-mode .about-blank-box,
+        body.light-mode .yt-video-card,
+        body.light-mode .feedback-form-box,
+        body.light-mode .feedback-card,
+        body.light-mode .note-card,
+        body.light-mode .upload-center-box,
+        body.light-mode .images-gallery-panel,
+        body.light-mode .image-card,
+        body.light-mode .folders-bar-wrap,
+        body.light-mode .folder-chip,
+        body.light-mode .audio-card,
+        body.light-mode .admin-mgmt-bar,
+        body.light-mode .cropper-box,
+        body.light-mode .edit-panel-box,
+        body.light-mode .settings-container,
+        body.light-mode .theme-switcher-box {
+            background: #ffffff !important;
+            color: #141418 !important;
+            border-color: #d4dae6 !important;
+        }
+        body.light-mode .nav-item.active {
+            background: linear-gradient(90deg, var(--blue-dark), var(--blue-light)) !important;
+            color: #ffffff !important;
+            border-color: var(--blue-light) !important;
+        }
+        body.light-mode .theme-opt-btn {
+            background: #f2f4f8 !important;
+            color: #141418 !important;
+            border-color: #cbd2df !important;
+        }
+        body.light-mode .theme-opt-btn.active {
+            background: linear-gradient(90deg, var(--blue-dark), var(--blue-light)) !important;
+            color: #ffffff !important;
+            border-color: var(--blue-light) !important;
+        }
+        body.light-mode .changelog-header h4,
+        body.light-mode .audio-title-text,
+        body.light-mode .image-card-title,
+        body.light-mode .folder-chip,
+        body.light-mode .yt-card-title,
+        body.light-mode .feedback-author-name,
+        body.light-mode .feedback-msg,
+        body.light-mode .admin-reply-text {
+            color: #141418 !important;
+        }
+        body.light-mode .changelog-item p,
+        body.light-mode .audio-tags-line,
+        body.light-mode .audio-comment-line,
+        body.light-mode .profile-meta,
+        body.light-mode .edit-field-label,
+        body.light-mode .folders-bar-header,
+        body.light-mode .sidebar-header,
+        body.light-mode .theme-switcher-title,
+        body.light-mode .yt-card-date,
+        body.light-mode .feedback-author-sub,
+        body.light-mode .images-empty-msg {
+            color: #4a5160 !important;
+        }
+        body.light-mode .now-playing-bar {
+            background: linear-gradient(135deg, #f3e8ff, #ffffff) !important;
+        }
+        body.light-mode .now-playing-title {
+            color: #141418 !important;
+        }
+        body.light-mode .now-playing-sub {
+            color: #5e35b1 !important;
+        }
+        body.light-mode .users-table td {
+            background: #ffffff !important;
+            color: #141418 !important;
+            border-bottom-color: #e0e4ec !important;
+        }
+
         * { margin: 0; padding: 0; box-sizing: border-box; transition: background 0.3s, color 0.3s, border-color 0.3s; }
         html, body { width: 100%; max-width: 100%; overflow-x: hidden; }
         body { background: var(--dark-bg); font-family: 'Impact', sans-serif; color: var(--text-main); min-height: 100vh; }
@@ -388,9 +473,9 @@
                 <div class="theme-switcher-box">
                     <div class="theme-switcher-title">APARIENCIA DE INTERFAZ</div>
                     <div class="theme-btn-row">
-                        <button type="button" id="themeBtnDark" class="theme-opt-btn" onclick="app.setThemeMode('dark')">NOCHE</button>
-                        <button type="button" id="themeBtnLight" class="theme-opt-btn" onclick="app.setThemeMode('light')">BLANCO</button>
-                        <button type="button" id="themeBtnAuto" class="theme-opt-btn" onclick="app.setThemeMode('auto')">ADAPTATIVO</button>
+                        <button type="button" id="themeBtnDark" data-theme-btn="dark" class="theme-opt-btn" onclick="app.setThemeMode('dark')">NOCHE</button>
+                        <button type="button" id="themeBtnLight" data-theme-btn="light" class="theme-opt-btn" onclick="app.setThemeMode('light')">BLANCO</button>
+                        <button type="button" id="themeBtnAuto" data-theme-btn="auto" class="theme-opt-btn" onclick="app.setThemeMode('auto')">ADAPTATIVO</button>
                     </div>
                 </div>
 
@@ -471,7 +556,7 @@
                 <option value="users">Usuarios Registrados</option>
                 <option value="audio">Gestor de Audio y Carpetas</option>
                 <option value="about">Sobre Mí (Editar Bio)</option>
-                <option value="feedback">Comentarios y Sugerencias</option>
+                <option value="feedback">Comentarios y SugERENCIAS</option>
             </select>
 
             <div id="codeEditorContainer">
@@ -827,6 +912,6 @@
         <button type="button" class="btn-animated" style="max-width:220px; margin-top:14px;" onclick="app.closeLightbox()">CERRAR</button>
     </div>
 
-    <script src="/static/js/main.js?v=41"></script>
+    <script src="/static/js/main.js?v=411"></script>
 </body>
 </html>
