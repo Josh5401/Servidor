@@ -3,10 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-    <title>LOGIC SYSTEM - BETA 261412</title>
+    <title>JOSHI ARCHIVE - BETA 261412.1</title>
     <style>
         :root { 
-            --blue-dark: #1a2a6c; --blue-light: #2d5bff; --danger: #800000;
+            --blue-dark: #6b0000; --blue-light: #ff2e2e; --danger: #800000;
             --official-red: #ff3b3b; --official-dark: #7a0000;
             --subbeta-green: #00e676; --subbeta-dark: #005c2e;
             --lilac-main: #b388ff; --lilac-dark: #4a148c;
@@ -14,7 +14,7 @@
             --text-main: #ffffff; --panel-bg: rgba(20, 20, 20, 0.88);
         }
         body.light-mode { --dark-bg: #e0e0e0; --text-main: #1a1a1a; --glass: rgba(240, 240, 240, 0.9); --panel-bg: rgba(255, 255, 255, 0.8); }
-- { margin: 0; padding: 0; box-sizing: border-box; transition: background 0.35s, color 0.35s; }
+        * { margin: 0; padding: 0; box-sizing: border-box; transition: background 0.35s, color 0.35s; }
         html, body { width: 100%; max-width: 100%; overflow-x: hidden; }
         body { background: var(--dark-bg); font-family: 'Impact', sans-serif; color: var(--text-main); min-height: 100vh; }
         @keyframes flow { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
@@ -24,11 +24,12 @@
         .title-bar { width: 100%; padding: 11px 12px; position: fixed; top: 0; left: 0; z-index: 2000; text-align: center; font-size: 0.92rem; letter-spacing: 0.8px; background: linear-gradient(90deg, var(--blue-dark), var(--blue-light), var(--blue-dark)); background-size: 200% auto; animation: flow 3s linear infinite; color: white; }
         .user-icon { width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--blue-light); cursor: pointer; position: fixed; top: 54px; right: 24px; z-index: 2100; object-fit: cover; background: #111; box-shadow: 0 4px 16px rgba(0,0,0,0.6); }
 
-        .split-container { display: flex; width: 100%; min-height: 100vh; padding: 75px 40px 40px; gap: 40px; align-items: center; }
-        .dev-side { flex: 1.2; display: flex; justify-content: center; }
-        .dev-box { width: 360px; height: 360px; border-radius: 40px; background: linear-gradient(135deg, var(--blue-dark), var(--blue-light)); display: flex; flex-direction: column; align-items: center; justify-content: center; animation: pulse 4s infinite; box-shadow: 0 10px 50px rgba(45, 91, 255, 0.4); color: white; text-align: center; padding: 20px; }
-        .dev-box h1 { font-size: 2.9rem; margin: 0; line-height: 1.05; }
-        .dev-box p { font-size: 1.35rem; opacity: 0.92; margin-top: 8px; }
+        .split-container { display: flex; width: 100%; min-height: 100vh; padding: 75px 40px 40px; gap: 40px; align-items: center; justify-content: center; }
+        .dev-side { flex: 1.1; display: flex; justify-content: center; min-width: 0; }
+        .auth-side { flex: 1; width: 100%; min-width: 0; display: flex; justify-content: center; }
+        .dev-box { width: 360px; height: 360px; border-radius: 40px; background: linear-gradient(135deg, var(--blue-dark), var(--blue-light)); display: flex; flex-direction: column; align-items: center; justify-content: center; animation: pulse 4s infinite; box-shadow: 0 10px 50px rgba(255, 46, 46, 0.38); color: white; text-align: center; padding: 20px; }
+        .dev-box h1 { font-size: 2.75rem; margin: 0; line-height: 1.05; }
+        .dev-box p { font-size: 1.25rem; opacity: 0.92; margin-top: 8px; }
 
         .glass-panel { width: 100%; background: var(--glass); backdrop-filter: blur(25px); border-radius: 30px; padding: 36px; border: 1px solid rgba(100,100,100,0.2); box-shadow: 0 20px 40px rgba(0,0,0,0.4); }
         input, select, textarea { width: 100%; padding: 14px; margin-bottom: 12px; border-radius: 12px; border: 1px solid #333; background: #000; color: white; text-align: center; font-family: 'Impact'; font-size: 1.05rem; }
@@ -47,9 +48,9 @@
         .edit-panel-box { width: 540px; max-width: 100%; background: var(--panel-bg); border-radius: 30px; padding: 28px; border: 1px solid var(--blue-light); box-shadow: 0 20px 50px rgba(0,0,0,0.75); max-height: 92vh; overflow-y: auto; }
         .edit-title { text-align: center; color: var(--blue-light); font-size: 1.75rem; letter-spacing: 1px; margin-bottom: 16px; }
         .edit-avatar-wrap { display: flex; flex-direction: column; align-items: center; margin-bottom: 16px; }
-        .edit-avatar-preview { width: 130px; height: 130px; border-radius: 50%; border: 3px solid var(--blue-light); object-fit: cover; cursor: pointer; background: #050505; box-shadow: 0 6px 22px rgba(45, 91, 255, 0.35); }
+        .edit-avatar-preview { width: 130px; height: 130px; border-radius: 50%; border: 3px solid var(--blue-light); object-fit: cover; cursor: pointer; background: #050505; box-shadow: 0 6px 22px rgba(255, 46, 46, 0.35); }
         .avatar-btn-group { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
-        .edit-avatar-btn { background: rgba(45, 91, 255, 0.18); border: 1px solid var(--blue-light); color: white; padding: 7px 13px; border-radius: 10px; font-family: 'Impact'; font-size: 0.82rem; letter-spacing: 0.6px; cursor: pointer; }
+        .edit-avatar-btn { background: rgba(255, 46, 46, 0.18); border: 1px solid var(--blue-light); color: white; padding: 7px 13px; border-radius: 10px; font-family: 'Impact'; font-size: 0.82rem; letter-spacing: 0.6px; cursor: pointer; }
         .edit-field-label { display: block; font-family: monospace; font-size: 0.85rem; color: #aaa; margin-bottom: 5px; text-align: left; }
         .edit-input { text-align: left; font-family: monospace; font-size: 1rem; padding: 12px 14px; margin-bottom: 13px; color-scheme: dark; }
         .edit-actions-row { display: flex; gap: 12px; margin-top: 6px; }
@@ -68,18 +69,18 @@
 
         /* --- PANEL DE USUARIO CON MENÚ LATERAL --- */
         .user-dashboard { display: flex; min-height: 100vh; padding-top: 43px; width: 100%; }
-        .user-sidebar { width: 270px; flex-shrink: 0; background: var(--glass); border-right: 1px solid rgba(45, 91, 255, 0.35); padding: 28px 16px; display: flex; flex-direction: column; gap: 11px; }
+        .user-sidebar { width: 270px; flex-shrink: 0; background: var(--glass); border-right: 1px solid rgba(255, 46, 46, 0.35); padding: 28px 16px; display: flex; flex-direction: column; gap: 11px; }
         .sidebar-header { font-size: 0.98rem; color: #888; letter-spacing: 1px; padding: 0 8px 10px; border-bottom: 1px solid #222; margin-bottom: 4px; }
         .nav-item { width: 100%; padding: 15px 16px; border-radius: 14px; border: 1px solid #282828; background: rgba(0, 0, 0, 0.55); color: var(--text-main); font-family: 'Impact'; font-size: 1rem; letter-spacing: 0.7px; text-align: left; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; transition: all 0.25s; }
         .nav-item:hover { border-color: var(--blue-light); }
-        .nav-item.active { background: linear-gradient(90deg, var(--blue-dark), var(--blue-light)); border-color: var(--blue-light); color: white; box-shadow: 0 6px 20px rgba(45, 91, 255, 0.35); }
+        .nav-item.active { background: linear-gradient(90deg, var(--blue-dark), var(--blue-light)); border-color: var(--blue-light); color: white; box-shadow: 0 6px 20px rgba(255, 46, 46, 0.35); }
         .nav-tag { font-size: 0.72rem; background: rgba(0, 0, 0, 0.45); padding: 3px 8px; border-radius: 6px; flex-shrink: 0; }
         .user-main-area { flex: 1; padding: 40px 32px; display: flex; justify-content: center; align-items: flex-start; overflow-y: auto; }
         .section-card { width: 100%; max-width: 860px; }
         .section-title { color: var(--blue-light); font-size: 1.9rem; margin-bottom: 18px; letter-spacing: 1px; }
 
         /* --- SECCIÓN NUEVA VERSIÓN (OFICIAL=ROJO, BETA=AZUL, SUB-BETA=VERDE, BETA ESPECIAL=LILA) --- */
-        .version-banner { background: linear-gradient(135deg, var(--blue-dark), var(--blue-light)); border-radius: 20px; padding: 26px; margin-bottom: 22px; color: white; box-shadow: 0 10px 30px rgba(45, 91, 255, 0.25); }
+        .version-banner { background: linear-gradient(135deg, var(--blue-dark), var(--blue-light)); border-radius: 20px; padding: 26px; margin-bottom: 22px; color: white; box-shadow: 0 10px 30px rgba(255, 46, 46, 0.25); }
         .version-banner.ver-official { background: linear-gradient(135deg, #690000, #d32f2f); box-shadow: 0 10px 30px rgba(255, 59, 59, 0.28); border: 1px solid rgba(255, 90, 90, 0.45); }
         .version-banner.ver-subbeta { background: linear-gradient(135deg, #004d26, #00b85c); box-shadow: 0 10px 30px rgba(0, 230, 118, 0.25); }
         .version-banner.ver-lilac { background: linear-gradient(135deg, #3b136e, #8e44ad, #b388ff); box-shadow: 0 10px 30px rgba(179, 136, 255, 0.3); border: 1px solid rgba(179, 136, 255, 0.55); }
@@ -90,15 +91,15 @@
         .changelog-item { background: rgba(0, 0, 0, 0.65); border: 1px solid #2b2b2b; border-left: 4px solid var(--blue-light); border-radius: 12px; padding: 16px 20px; }
         .changelog-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
         .changelog-header h4 { font-size: 1.12rem; color: #fff; }
-        .ver-pill { background: rgba(45, 91, 255, 0.22); border: 1px solid var(--blue-light); color: #8ab4ff; font-family: monospace; font-size: 0.78rem; padding: 2px 9px; border-radius: 6px; font-weight: bold; }
+        .ver-pill { background: rgba(255, 46, 46, 0.22); border: 1px solid var(--blue-light); color: #ff9b9b; font-family: monospace; font-size: 0.78rem; padding: 2px 9px; border-radius: 6px; font-weight: bold; }
         .changelog-item p { font-family: monospace; font-size: 0.88rem; color: #bbb; line-height: 1.45; }
 
         /* Colores por tipo de versión */
         .changelog-item.ver-official { border-left-color: var(--official-red); }
         .changelog-item.ver-official .ver-pill { background: rgba(255, 59, 59, 0.2); border-color: var(--official-red); color: #ff8a8a; }
 
-        .changelog-item.ver-beta { border-left-color: var(--blue-light); }
-        .changelog-item.ver-beta .ver-pill { background: rgba(45, 91, 255, 0.22); border-color: var(--blue-light); color: #8ab4ff; }
+        .changelog-item.ver-beta { border-left-color: #2d5bff; }
+        .changelog-item.ver-beta .ver-pill { background: rgba(45, 91, 255, 0.22); border-color: #2d5bff; color: #8ab4ff; }
 
         .changelog-item.ver-subbeta { border-left-color: var(--subbeta-green); }
         .changelog-item.ver-subbeta .ver-pill { background: rgba(0, 230, 118, 0.18); border-color: var(--subbeta-green); color: #69f0ae; }
@@ -116,8 +117,8 @@
         .btn-note-del { background: #800000; color: white; border: none; border-radius: 6px; padding: 4px 10px; font-family: 'Impact'; cursor: pointer; font-size: 0.8rem; }
 
         /* --- SECCIÓN IMÁGENES SUBIDAS --- */
-        .upload-center-box { background: rgba(0, 0, 0, 0.65); border: 2px dashed rgba(45, 91, 255, 0.55); border-radius: 20px; padding: 24px 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; margin-bottom: 22px; }
-        .upload-center-icon { width: 60px; height: 60px; border-radius: 50%; background: rgba(45, 91, 255, 0.16); border: 2px solid var(--blue-light); display: flex; align-items: center; justify-content: center; color: var(--blue-light); font-size: 2rem; margin-bottom: 12px; cursor: pointer; }
+        .upload-center-box { background: rgba(0, 0, 0, 0.65); border: 2px dashed rgba(255, 46, 46, 0.55); border-radius: 20px; padding: 24px 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; margin-bottom: 22px; }
+        .upload-center-icon { width: 60px; height: 60px; border-radius: 50%; background: rgba(255, 46, 46, 0.16); border: 2px solid var(--blue-light); display: flex; align-items: center; justify-content: center; color: var(--blue-light); font-size: 2rem; margin-bottom: 12px; cursor: pointer; }
         .upload-center-title-input { max-width: 380px; text-align: center; font-family: monospace; font-size: 0.95rem; padding: 11px 14px; margin-bottom: 12px; }
         .btn-upload-center { max-width: 280px; padding: 14px 22px; }
         .images-gallery-panel { background: rgba(0, 0, 0, 0.5); border: 1px solid #282828; border-radius: 20px; padding: 20px; min-height: 180px; display: flex; flex-direction: column; justify-content: center; }
@@ -131,7 +132,7 @@
         .lightbox-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.92); z-index: 6000; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
         .lightbox-img { max-width: 92vw; max-height: 78vh; border-radius: 16px; border: 2px solid var(--blue-light); object-fit: contain; }
 
-        /* --- SECCIÓN GESTOR DE AUDIO Y CARPETAS (BETA 261412) --- */
+        /* --- SECCIÓN GESTOR DE AUDIO Y CARPETAS (BETA 261412.1) --- */
         .audio-top-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
         .btn-lilac { background: linear-gradient(90deg, #4a148c, #8e44ad, #b388ff); background-size: 200% auto; animation: flow 4s linear infinite; color: white; border: none; border-radius: 12px; padding: 13px 18px; font-family: 'Impact'; font-size: 0.98rem; letter-spacing: 0.6px; cursor: pointer; flex: 1; min-width: 170px; }
         .btn-secondary-box { background: rgba(255,255,255,0.06); border: 1px solid #3a3a3a; color: white; border-radius: 12px; padding: 13px 18px; font-family: 'Impact'; font-size: 0.98rem; letter-spacing: 0.6px; cursor: pointer; flex: 1; min-width: 170px; }
@@ -177,7 +178,7 @@
         .btn-aud { padding: 7px 11px; border-radius: 9px; border: none; font-family: 'Impact'; font-size: 0.8rem; letter-spacing: 0.5px; cursor: pointer; color: white; }
         .btn-aud-play { background: #7c4dff; }
         .btn-aud-dl { background: #00897b; }
-        .btn-aud-edit { background: #2d5bff; }
+        .btn-aud-edit { background: var(--blue-light); }
         .btn-aud-del { background: #800000; }
 
         .cover-editor-preview { width: 110px; height: 110px; border-radius: 14px; object-fit: cover; border: 2px solid var(--lilac-main); background: #050505; display: block; margin: 0 auto 10px; }
@@ -194,7 +195,7 @@
         .users-table { width: 100%; border-collapse: collapse; font-family: monospace; font-size: 0.88rem; }
         .users-table th { background: var(--blue-dark); color: white; padding: 11px; text-align: left; font-family: 'Impact'; letter-spacing: 1px; position: sticky; top: 0; z-index: 10; }
         .users-table td { padding: 11px; border-bottom: 1px solid #333; background: rgba(0, 0, 0, 0.6); vertical-align: middle; }
-        .users-table tr:hover td { background: rgba(45, 91, 255, 0.15); }
+        .users-table tr:hover td { background: rgba(255, 46, 46, 0.15); }
         .table-avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; border: 2px solid var(--blue-light); }
         .badge-rank { padding: 4px 10px; border-radius: 8px; font-family: 'Impact'; font-size: 0.82rem; display: inline-block; }
         .badge-admin { background: var(--blue-light); color: white; }
@@ -216,13 +217,13 @@
             .title-bar { font-size: 0.84rem; padding: 10px 8px; }
             .user-icon { width: 44px; height: 44px; top: 47px; right: 12px; }
             .split-container { flex-direction: column; padding: 66px 14px 30px; gap: 18px; justify-content: flex-start; }
-            .dev-box { width: 175px; height: 175px; border-radius: 26px; padding: 12px; }
-            .dev-box h1 { font-size: 2rem; }
-            .dev-box p { font-size: 0.95rem; margin-top: 4px; }
+            .dev-box { width: 185px; height: 185px; border-radius: 26px; padding: 12px; }
+            .dev-box h1 { font-size: 1.8rem; }
+            .dev-box p { font-size: 0.9rem; margin-top: 4px; }
             .glass-panel { padding: 22px 15px; border-radius: 22px; }
 
             .user-dashboard { flex-direction: column; padding-top: 40px; }
-            .user-sidebar { width: 100%; border-right: none; border-bottom: 1px solid rgba(45, 91, 255, 0.35); padding: 54px 12px 14px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+            .user-sidebar { width: 100%; border-right: none; border-bottom: 1px solid rgba(255, 46, 46, 0.35); padding: 54px 12px 14px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
             .sidebar-header { grid-column: 1 / -1; padding: 0 4px 6px; margin-bottom: 2px; font-size: 0.88rem; }
             .nav-item { padding: 11px 10px; font-size: 0.84rem; border-radius: 11px; flex-direction: column; align-items: flex-start; gap: 4px; }
             .nav-tag { font-size: 0.66rem; padding: 2px 6px; }
@@ -253,15 +254,20 @@
     </style>
 </head>
 <body>
-    <div class="title-bar">LOGIC SYSTEM - BETA 261412</div>
+    <div class="title-bar">JOSHI ARCHIVE - BETA 261412.1</div>
     <img id="topIcon" src="/uploads/default.png" class="user-icon hidden" onclick="app.view('settings')">
 
     <div id="authView" class="split-container">
-        <div class="dev-side"><div class="dev-box"><h1>BETA 261412</h1><p>Versión Beta Especial</p></div></div>
-        <div style="flex:1; width:100%;">
+        <div class="dev-side">
+            <div class="dev-box">
+                <h1>BETA 261412.1</h1>
+                <p>Joshi Archive • Beta Especial</p>
+            </div>
+        </div>
+        <div class="auth-side">
             <!-- INICIO DE SESIÓN -->
             <div id="loginBox" class="glass-panel" style="max-width:480px; margin:auto;">
-                <h2 style="text-align:center; color:var(--blue-light); margin-bottom:20px; font-size:2rem;">SYSTEM LOGIN</h2>
+                <h2 style="text-align:center; color:var(--blue-light); margin-bottom:20px; font-size:2rem;">JOSHI ARCHIVE</h2>
                 <div id="sessionNotice" class="session-notice hidden"></div>
                 <input type="email" id="email" placeholder="EMAIL">
                 <input type="password" id="pass" placeholder="PASSWORD">
@@ -271,7 +277,7 @@
 
             <!-- PANEL CREAR NUEVO USUARIO -->
             <div id="regBox" class="edit-panel-box hidden" style="margin:auto;">
-                <h2 class="edit-title">CREAR NUEVO USUARIO — B261412</h2>
+                <h2 class="edit-title">CREAR NUEVO USUARIO — B261412.1</h2>
 
                 <div class="edit-avatar-wrap">
                     <img id="regFotoPreview" src="/uploads/default.png" class="edit-avatar-preview" onclick="document.getElementById('regFoto').click()">
@@ -330,7 +336,7 @@
         </div>
 
         <div id="settingsEditView" class="edit-panel-box hidden">
-            <h2 class="edit-title">EDITAR PERFIL — B261412</h2>
+            <h2 class="edit-title">EDITAR PERFIL — B261412.1</h2>
 
             <div class="edit-avatar-wrap">
                 <img id="editFotoPreview" src="" class="edit-avatar-preview" onclick="document.getElementById('editFotoInput').click()">
@@ -434,7 +440,7 @@
             <div class="sidebar-header">MENÚ DE USUARIO</div>
             <button id="navVersion" class="nav-item active" onclick="app.userTab('version')">
                 <span>NUEVA VERSIÓN</span>
-                <span class="nav-tag" style="color:#d7b8ff;">B261412</span>
+                <span class="nav-tag" style="color:#d7b8ff;">B261412.1</span>
             </button>
             <button id="navNotes" class="nav-item" onclick="app.userTab('notes')">
                 <span>NOTAS</span>
@@ -451,13 +457,20 @@
         </aside>
 
         <main class="user-main-area">
-            <!-- 1. SECCIÓN NUEVA VERSIÓN (OFICIAL=ROJO, BETA=AZUL, SUB-BETA=VERDE, BETA 261412=LILA) -->
+            <!-- 1. SECCIÓN NUEVA VERSIÓN (OFICIAL=ROJO, BETA=AZUL, SUB-BETA=VERDE, BETA ESPECIAL=LILA) -->
             <section id="userSecVersion" class="glass-panel section-card">
                 <div class="version-banner ver-lilac">
-                    <h3>LOGIC SYSTEM — BETA 261412</h3>
-                    <p>Gestor de audio con reproductor y descarga • Portada y etiquetas editables • Carpetas de colores</p>
+                    <h3>JOSHI ARCHIVE — BETA 261412.1</h3>
+                    <p>Nuevo nombre oficial • Tema rojo • Audios de hasta 100 MB • Corrección de alineación</p>
                 </div>
                 <div id="changelogList" class="changelog-list">
+                    <div class="changelog-item ver-lilac" data-version="BETA 261412.1">
+                        <div class="changelog-header">
+                            <h4>JOSHI ARCHIVE, TEMA ROJO Y SOPORTE DE AUDIOS DE HASTA 100 MB</h4>
+                            <span class="ver-pill">BETA 261412.1</span>
+                        </div>
+                        <p>La plataforma pasa a llamarse Joshi Archive con interfaz en color rojo, amplía el límite de subida de pistas de audio a 100 MB mediante Cloudinary y corrige el centrado general de los paneles.</p>
+                    </div>
                     <div class="changelog-item ver-lilac" data-version="BETA 261412">
                         <div class="changelog-header">
                             <h4>GESTOR DE AUDIO, PORTADAS, ETIQUETAS EDITABLES Y CARPETAS DE COLORES</h4>
@@ -612,7 +625,7 @@
             </div>
 
             <div id="audioFileSelectGroup">
-                <label class="edit-field-label" for="audioFileInput">ARCHIVO DE AUDIO (MP3, FLAC, WAV, OGG, M4A — MÁX. 60 MB)</label>
+                <label class="edit-field-label" for="audioFileInput">ARCHIVO DE AUDIO (MP3, FLAC, WAV, OGG, M4A — MÁX. 100 MB)</label>
                 <input type="file" id="audioFileInput" accept="audio/*" class="edit-input" onchange="app.handleAudioFilePicked(this.files[0])">
             </div>
 
@@ -656,6 +669,6 @@
         <button type="button" class="btn-animated" style="max-width:220px; margin-top:14px;" onclick="app.closeLightbox()">CERRAR</button>
     </div>
 
-    <script src="/static/js/main.js?v=261412"></script>
+    <script src="/static/js/main.js?v=2614121"></script>
 </body>
 </html>
