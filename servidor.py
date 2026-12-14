@@ -1,12 +1,14 @@
 from flask import Flask, render_template, render_template_string, request, jsonify, send_from_directory
 import sqlite3
 import os
+import re
 import shutil
 import base64
 import hashlib
 import hmac
 import json
 import time
+import xml.etree.ElementTree as ET
 import urllib.parse
 import urllib.request
 import urllib.error
@@ -39,6 +41,8 @@ else:
 
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
+
+YOUTUBE_CACHE = {"ts": 0, "videos": []}
 
 
 class TursoHTTPCursor:
@@ -90,7 +94,7 @@ class TursoHTTPCursor:
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "JoshiArchive/261412.1"
+                "User-Agent": "JoshiArchive/261412.2"
             },
             method="POST"
         )
@@ -231,8 +235,11 @@ def ensure_audio_tables(cur):
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             correo TEXT NOT NULL,
             folder_id INTEGER,
+            num_disco TEXT,
+            num_cancion TEXT,
             titulo TEXT,
             artista TEXT,
+            productor TEXT,
             album TEXT,
             genero TEXT,
             anio TEXT,
@@ -242,6 +249,32 @@ def ensure_audio_tables(cur):
             filename TEXT,
             mime_type TEXT,
             created_at TEXT
+        )
+    ''')
+    for col_def in [
+        "num_disco TEXT",
+        "num_cancion TEXT",
+        "productor TEXT"
+    ]:
+        try:
+            cur.execute(f"ALTER TABLE user_audios ADD COLUMN {col_def}")
+        except Exception:
+            pass
+
+
+def ensure_feedback_table(cur):
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS feedback_comments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            correo TEXT NOT NULL,
+            nombre TEXT,
+            user_unico TEXT,
+            foto TEXT,
+            categoria TEXT DEFAULT 'Sugerencia',
+            mensaje TEXT NOT NULL,
+            admin_respuesta TEXT,
+            created_at TEXT,
+            replied_at TEXT
         )
     ''')
 
@@ -377,6 +410,7 @@ def init_db():
 
         ensure_user_images_table(cur)
         ensure_audio_tables(cur)
+        ensure_feedback_table(cur)
 
         for col_def in [
             "cumpleanos TEXT",
@@ -413,7 +447,7 @@ def init_db():
             hash_pass = generate_password_hash('123095', method='pbkdf2:sha256')
             cur.execute('''
                 INSERT INTO usuarios (nombre, correo, password, rango, user_unico, fecha_nac)
-                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'BETA 261412.1')
+                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'BETA 261412.2')
             ''', (mi_correo, hash_pass))
 
     try:
@@ -487,7 +521,7 @@ def register():
             nombre,
             correo,
             hash_pass,
-            data.get('fecha_nac', 'BETA 261412.1'),
+            data.get('fecha_nac', 'BETA 261412.2'),
             apodo,
             cumpleanos,
             now_str,
@@ -619,6 +653,193 @@ def upload_photo():
 
         run_db(_save_photo)
         return jsonify({"status": "success", "foto": valor_foto})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+# --- FEED AUTOMÁTICO DE YOUTUBE (@korean-studio01) ---
+@app.route('/api/youtube_feed', methods=['POST'])
+def youtube_feed():
+    now = time.time()
+    if YOUTUBE_CACHE["videos"] and (now - YOUTUBE_CACHE["ts"]) < 300:
+        return jsonify({"status": "success", "videos": YOUTUBE_CACHE["videos"]})
+
+    handle_url = "https://www.youtube.com/@korean-studio01"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept-Language": "es-MX,es;q=0.9,en;q=0.8"
+    }
+
+    try:
+        req = urllib.request.Request(handle_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            html_page = resp.read().decode("utf-8", errors="ignore")
+
+        m = re.search(r'"externalId"\s*:\s*"(UC[a-zA-Z0-9_-]{22})"', html_page)
+        if not m:
+            m = re.search(r'channel_id=(UC[a-zA-Z0-9_-]{22})', html_page)
+        if not m:
+            return jsonify({"status": "error", "message": "No se encontró el ID del canal"})
+
+        channel_id = m.group(1)
+        rss_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"
+        req_rss = urllib.request.Request(rss_url, headers=headers)
+        with urllib.request.urlopen(req_rss, timeout=12) as rresp:
+            xml_text = rresp.read().decode("utf-8", errors="ignore")
+
+        root = ET.fromstring(xml_text)
+        ns = {
+            "atom": "http://www.w3.org/2005/Atom",
+            "yt": "http://www.youtube.com/xml/schemas/2015",
+            "media": "http://search.yahoo.com/mrss/"
+        }
+
+        videos = []
+        for entry in root.findall("atom:entry", ns)[:12]:
+            vid_el = entry.find("yt:videoId", ns)
+            title_el = entry.find("atom:title", ns)
+            pub_el = entry.find("atom:published", ns)
+            vid_id = vid_el.text.strip() if vid_el is not None and vid_el.text else ""
+            if not vid_id:
+                continue
+
+            pub_str = ""
+            if pub_el is not None and pub_el.text:
+                pub_raw = pub_el.text.strip()[:10]
+                parts = pub_raw.split("-")
+                if len(parts) == 3:
+                    pub_str = f"Publicado: {parts[2]}/{parts[1]}/{parts[0]}"
+
+            videos.append({
+                "id": vid_id,
+                "title": title_el.text.strip() if title_el is not None and title_el.text else "Video",
+                "url": f"https://www.youtube.com/watch?v={vid_id}",
+                "thumbnail": f"https://i.ytimg.com/vi/{vid_id}/hqdefault.jpg",
+                "published": pub_str
+            })
+
+        YOUTUBE_CACHE["ts"] = now
+        YOUTUBE_CACHE["videos"] = videos
+        return jsonify({"status": "success", "videos": videos})
+    except Exception as e:
+        if YOUTUBE_CACHE["videos"]:
+            return jsonify({"status": "success", "videos": YOUTUBE_CACHE["videos"]})
+        return jsonify({"status": "error", "message": str(e)})
+
+
+# --- COMENTARIOS Y SUGERENCIAS ---
+@app.route('/api/feedback/list', methods=['POST'])
+def list_feedback():
+    def _get(conn):
+        cur = conn.cursor()
+        ensure_feedback_table(cur)
+        cur.execute(
+            """SELECT id, correo, nombre, user_unico, foto, categoria, mensaje,
+                      admin_respuesta, created_at, replied_at
+               FROM feedback_comments ORDER BY id DESC"""
+        )
+        return fetch_all_dicts(cur)
+
+    try:
+        items = run_db(_get)
+        return jsonify({"status": "success", "items": items})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/feedback/create', methods=['POST'])
+def create_feedback():
+    data = request.get_json(silent=True) or {}
+    correo = (data.get('correo') or '').strip().lower()
+    categoria = (data.get('categoria') or 'Sugerencia').strip()
+    mensaje = (data.get('mensaje') or '').strip()
+
+    if not correo or not mensaje:
+        return jsonify({"status": "error", "message": "Escribe un comentario o sugerencia"})
+
+    fecha_str = time.strftime("%d/%m/%Y %H:%M")
+
+    def _ins(conn):
+        cur = conn.cursor()
+        ensure_feedback_table(cur)
+        cur.execute(
+            "SELECT nombre, user_unico, foto FROM usuarios WHERE LOWER(correo) = LOWER(?)",
+            (correo,)
+        )
+        u = cur.fetchone()
+        nombre = u[0] if u and u[0] else correo.split('@')[0]
+        apodo = u[1] if u and u[1] else ''
+        foto = u[2] if u and u[2] else 'default.png'
+
+        cur.execute(
+            """INSERT INTO feedback_comments
+               (correo, nombre, user_unico, foto, categoria, mensaje, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (correo, nombre, apodo, foto, categoria, mensaje, fecha_str)
+        )
+
+    try:
+        run_db(_ins)
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/feedback/reply', methods=['POST'])
+def reply_feedback():
+    data = request.get_json(silent=True) or {}
+    item_id = data.get('id')
+    correo = (data.get('correo') or '').strip().lower()
+    respuesta = (data.get('admin_respuesta') or '').strip()
+
+    if not item_id or not correo or not respuesta:
+        return jsonify({"status": "error", "message": "Datos incompletos"})
+
+    fecha_str = time.strftime("%d/%m/%Y %H:%M")
+
+    def _upd(conn):
+        cur = conn.cursor()
+        if not is_admin_user(cur, correo):
+            return "Solo el administrador puede responder comentarios"
+        ensure_feedback_table(cur)
+        cur.execute(
+            "UPDATE feedback_comments SET admin_respuesta = ?, replied_at = ? WHERE id = ?",
+            (respuesta, fecha_str, item_id)
+        )
+        return None
+
+    try:
+        err = run_db(_upd)
+        if err:
+            return jsonify({"status": "error", "message": err})
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/feedback/delete', methods=['POST'])
+def delete_feedback():
+    data = request.get_json(silent=True) or {}
+    item_id = data.get('id')
+    correo = (data.get('correo') or '').strip().lower()
+
+    if not item_id or not correo:
+        return jsonify({"status": "error", "message": "Datos incompletos"})
+
+    def _del(conn):
+        cur = conn.cursor()
+        ensure_feedback_table(cur)
+        if is_admin_user(cur, correo):
+            cur.execute("DELETE FROM feedback_comments WHERE id = ?", (item_id,))
+        else:
+            cur.execute(
+                "DELETE FROM feedback_comments WHERE id = ? AND LOWER(correo) = LOWER(?)",
+                (item_id, correo)
+            )
+
+    try:
+        run_db(_del)
+        return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
@@ -813,16 +1034,17 @@ def delete_audio_folder():
         return jsonify({"status": "error", "message": str(e)})
 
 
-# --- GESTOR DE AUDIO COMPARTIDO (ADMIN SUBE/EDITA/ELIMINA; TODOS REPRODUCEN Y DESCARGAN) ---
+# --- GESTOR DE AUDIO COMPARTIDO (CON N° DISCO, N° CANCIÓN Y PRODUCTOR) ---
 @app.route('/api/user_audios/list', methods=['POST'])
 def list_user_audios():
     def _get(conn):
         cur = conn.cursor()
         ensure_audio_tables(cur)
         cur.execute(
-            """SELECT id, folder_id, titulo, artista, album, genero, anio, comentarios,
-                      portada, audio_src, filename, mime_type, created_at
-               FROM user_audios ORDER BY id DESC"""
+            """SELECT id, folder_id, num_disco, num_cancion, titulo, artista, productor,
+                      album, genero, anio, comentarios, portada, audio_src, filename,
+                      mime_type, created_at
+               FROM user_audios ORDER BY id ASC"""
         )
         return fetch_all_dicts(cur)
 
@@ -857,7 +1079,6 @@ def prepare_audio_upload():
         mb = round(file_size / (1024 * 1024), 1)
         return jsonify({"status": "error", "message": f"El audio pesa {mb} MB y supera el límite máximo de 100 MB."})
 
-    # 1. Cloudinary (subida directa completa de hasta 100 MB sin pasar por Vercel)
     cld_cloud = (os.environ.get('CLOUDINARY_CLOUD_NAME') or '').strip()
     cld_key = (os.environ.get('CLOUDINARY_API_KEY') or '').strip()
     cld_secret = (os.environ.get('CLOUDINARY_API_SECRET') or '').strip()
@@ -879,7 +1100,6 @@ def prepare_audio_upload():
             }
         })
 
-    # 2. Almacenamiento compatible con S3 (Cloudflare R2 / AWS S3 / Supabase)
     s3_endpoint = (os.environ.get('S3_ENDPOINT') or '').strip()
     s3_bucket = (os.environ.get('S3_BUCKET') or '').strip()
     s3_access = (os.environ.get('S3_ACCESS_KEY') or '').strip()
@@ -901,7 +1121,6 @@ def prepare_audio_upload():
             "content_type": mime_type
         })
 
-    # 3. Modo servidor local / VPS (sin límite de 4.5 MB de Vercel)
     if not IS_VERCEL:
         return jsonify({"status": "success", "mode": "direct_server"})
 
@@ -927,9 +1146,12 @@ def save_cloud_audio():
 
     raw_folder = str(data.get('folder_id') or '').strip()
     folder_id = int(raw_folder) if raw_folder.isdigit() else None
+    num_disco = str(data.get('num_disco') or '').strip()
+    num_cancion = str(data.get('num_cancion') or '').strip()
     orig_name = (data.get('filename') or 'audio.mp3').strip()
     titulo = (data.get('titulo') or '').strip() or os.path.splitext(orig_name)[0]
     artista = (data.get('artista') or '').strip()
+    productor = (data.get('productor') or '').strip()
     album = (data.get('album') or '').strip()
     genero = (data.get('genero') or '').strip()
     anio = (data.get('anio') or '').strip()
@@ -945,11 +1167,11 @@ def save_cloud_audio():
         ensure_audio_tables(cur)
         cur.execute(
             """INSERT INTO user_audios
-               (correo, folder_id, titulo, artista, album, genero, anio, comentarios,
-                portada, audio_src, filename, mime_type, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (correo, folder_id, titulo, artista, album, genero, anio, comentarios,
-             portada, audio_url, orig_name, mime, fecha_str)
+               (correo, folder_id, num_disco, num_cancion, titulo, artista, productor,
+                album, genero, anio, comentarios, portada, audio_src, filename, mime_type, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (correo, folder_id, num_disco, num_cancion, titulo, artista, productor,
+             album, genero, anio, comentarios, portada, audio_url, orig_name, mime, fecha_str)
         )
         return None
 
@@ -983,9 +1205,12 @@ def upload_user_audio_direct():
 
     raw_folder = (request.form.get('folder_id') or '').strip()
     folder_id = int(raw_folder) if raw_folder.isdigit() else None
+    num_disco = (request.form.get('num_disco') or '').strip()
+    num_cancion = (request.form.get('num_cancion') or '').strip()
     orig_name = audio_file.filename or 'audio.mp3'
     titulo = (request.form.get('titulo') or '').strip() or os.path.splitext(orig_name)[0]
     artista = (request.form.get('artista') or '').strip()
+    productor = (request.form.get('productor') or '').strip()
     album = (request.form.get('album') or '').strip()
     genero = (request.form.get('genero') or '').strip()
     anio = (request.form.get('anio') or '').strip()
@@ -1007,11 +1232,11 @@ def upload_user_audio_direct():
             ensure_audio_tables(cur)
             cur.execute(
                 """INSERT INTO user_audios
-                   (correo, folder_id, titulo, artista, album, genero, anio, comentarios,
-                    portada, audio_src, filename, mime_type, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (correo, folder_id, titulo, artista, album, genero, anio, comentarios,
-                 portada, safe_name, orig_name, mime, fecha_str)
+                   (correo, folder_id, num_disco, num_cancion, titulo, artista, productor,
+                    album, genero, anio, comentarios, portada, audio_src, filename, mime_type, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (correo, folder_id, num_disco, num_cancion, titulo, artista, productor,
+                 album, genero, anio, comentarios, portada, safe_name, orig_name, mime, fecha_str)
             )
 
         run_db(_ins)
@@ -1031,8 +1256,11 @@ def update_user_audio():
 
     raw_folder = str(data.get('folder_id') or '').strip()
     folder_id = int(raw_folder) if raw_folder.isdigit() else None
+    num_disco = str(data.get('num_disco') or '').strip()
+    num_cancion = str(data.get('num_cancion') or '').strip()
     titulo = (data.get('titulo') or '').strip() or 'Sin título'
     artista = (data.get('artista') or '').strip()
+    productor = (data.get('productor') or '').strip()
     album = (data.get('album') or '').strip()
     genero = (data.get('genero') or '').strip()
     anio = (data.get('anio') or '').strip()
@@ -1046,10 +1274,11 @@ def update_user_audio():
         ensure_audio_tables(cur)
         cur.execute(
             """UPDATE user_audios
-               SET folder_id = ?, titulo = ?, artista = ?, album = ?, genero = ?,
-                   anio = ?, comentarios = ?, portada = ?
+               SET folder_id = ?, num_disco = ?, num_cancion = ?, titulo = ?, artista = ?,
+                   productor = ?, album = ?, genero = ?, anio = ?, comentarios = ?, portada = ?
                WHERE id = ?""",
-            (folder_id, titulo, artista, album, genero, anio, comentarios, portada, audio_id)
+            (folder_id, num_disco, num_cancion, titulo, artista, productor,
+             album, genero, anio, comentarios, portada, audio_id)
         )
         return None
 
