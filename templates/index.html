@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LOGIC SYSTEM - GENERAL 2.0</title>
+    <title>LOGIC SYSTEM - BETA 2.1</title>
     <style>
         :root { 
             --blue-dark: #1a2a6c; --blue-light: #2d5bff; --danger: #800000;
@@ -33,22 +33,32 @@
         .hidden { display: none !important; }
         .calc-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 15px; }
         .btn-calc { padding: 18px; border-radius: 12px; border: none; background: #222; color: white; cursor: pointer; font-family: 'Impact'; font-size: 1.4rem; }
-        .users-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-family: monospace; font-size: 0.95rem; }
-        .users-table th { background: var(--blue-dark); color: white; padding: 12px; text-align: left; font-family: 'Impact'; letter-spacing: 1px; }
+        .admin-mgmt-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; background: rgba(0, 0, 0, 0.7); padding: 15px 20px; border-radius: 14px; border: 1px solid #333; margin-bottom: 12px; }
+        .admin-stats { display: flex; gap: 15px; font-size: 1rem; letter-spacing: 0.5px; }
+        .admin-stats span { color: var(--blue-light); }
+        .admin-search { width: 280px; max-width: 100%; padding: 10px 14px; margin-bottom: 0; font-size: 0.95rem; text-align: left; font-family: monospace; }
+        .users-table { width: 100%; border-collapse: collapse; font-family: monospace; font-size: 0.92rem; }
+        .users-table th { background: var(--blue-dark); color: white; padding: 12px; text-align: left; font-family: 'Impact'; letter-spacing: 1px; position: sticky; top: 0; z-index: 10; }
         .users-table td { padding: 12px; border-bottom: 1px solid #333; background: rgba(0, 0, 0, 0.6); vertical-align: middle; }
         .users-table tr:hover td { background: rgba(45, 91, 255, 0.15); }
         .table-avatar { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; border: 2px solid var(--blue-light); }
-        .badge-rank { padding: 4px 10px; border-radius: 8px; font-family: 'Impact'; font-size: 0.85rem; }
+        .badge-rank { padding: 4px 10px; border-radius: 8px; font-family: 'Impact'; font-size: 0.85rem; display: inline-block; }
         .badge-admin { background: var(--blue-light); color: white; }
         .badge-user { background: #333; color: #ccc; }
+        .actions-cell { display: flex; gap: 8px; flex-wrap: wrap; }
+        .btn-action { padding: 7px 12px; border-radius: 8px; border: none; cursor: pointer; font-family: 'Impact'; font-size: 0.82rem; letter-spacing: 0.5px; color: white; transition: transform 0.15s, opacity 0.2s; }
+        .btn-action:hover { transform: scale(1.04); opacity: 0.9; }
+        .btn-promote { background: var(--blue-light); }
+        .btn-demote { background: #555; }
+        .btn-delete { background: #a80000; }
     </style>
 </head>
 <body>
-    <div class="title-bar">LOGIC SYSTEM - GENERAL 2.0</div>
+    <div class="title-bar">LOGIC SYSTEM - BETA 2.1</div>
     <img id="topIcon" src="/uploads/default.png" class="user-icon hidden" onclick="app.view('settings')">
 
     <div id="authView" class="split-container">
-        <div class="dev-side"><div class="dev-box"><h1>G2.0</h1><p>General Version</p></div></div>
+        <div class="dev-side"><div class="dev-box"><h1>B2.1</h1><p>Beta Version</p></div></div>
         <div style="flex:1;">
             <div id="loginBox" class="glass-panel" style="max-width:480px; margin:auto;">
                 <h2 style="text-align:center; color:var(--blue-light); margin-bottom:25px; font-size:2.2rem;">SYSTEM LOGIN</h2>
@@ -95,7 +105,7 @@
     </div>
 
     <div id="adminView" class="hidden" style="padding:100px 20px;">
-        <div class="glass-panel" style="max-width:1100px; margin:auto;">
+        <div class="glass-panel" style="max-width:1150px; margin:auto;">
             <select id="fileSel" onchange="app.loadCode()">
                 <option value="html">index.html</option>
                 <option value="js">main.js</option>
@@ -109,6 +119,14 @@
             </div>
 
             <div id="usersListContainer" class="hidden">
+                <div class="admin-mgmt-bar">
+                    <div class="admin-stats">
+                        <div>PANEL DE CONTROL — TOTAL: <span id="statTotalUsers">0</span></div>
+                        <div>ADMINS: <span id="statTotalAdmins">0</span></div>
+                    </div>
+                    <input type="text" id="userSearchInput" class="admin-search" placeholder="Buscar nombre, @usuario o correo..." oninput="app.renderUsers()">
+                </div>
+
                 <div style="overflow-x:auto; max-height:500px;">
                     <table class="users-table">
                         <thead>
@@ -120,12 +138,13 @@
                                 <th>CORREO</th>
                                 <th>RANGO</th>
                                 <th>VERSIÓN</th>
+                                <th>ACCIONES</th>
                             </tr>
                         </thead>
                         <tbody id="usersTableBody"></tbody>
                     </table>
                 </div>
-                <button class="btn-animated" onclick="app.loadUsers()">ACTUALIZAR LISTA</button>
+                <button class="btn-animated" style="margin-top:15px;" onclick="app.loadUsers()">ACTUALIZAR LISTA</button>
             </div>
         </div>
     </div>
