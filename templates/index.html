@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-    <title>JOSHI ARCHIVE - BETA 261412.1</title>
+    <title>JOSHI ARCHIVE - BETA 261412.2</title>
     <style>
         :root { 
             --blue-dark: #6b0000; --blue-light: #ff2e2e; --danger: #800000;
@@ -69,17 +69,17 @@
 
         /* --- PANEL DE USUARIO CON MENÚ LATERAL --- */
         .user-dashboard { display: flex; min-height: 100vh; padding-top: 43px; width: 100%; }
-        .user-sidebar { width: 270px; flex-shrink: 0; background: var(--glass); border-right: 1px solid rgba(255, 46, 46, 0.35); padding: 28px 16px; display: flex; flex-direction: column; gap: 11px; }
+        .user-sidebar { width: 275px; flex-shrink: 0; background: var(--glass); border-right: 1px solid rgba(255, 46, 46, 0.35); padding: 28px 16px; display: flex; flex-direction: column; gap: 10px; }
         .sidebar-header { font-size: 0.98rem; color: #888; letter-spacing: 1px; padding: 0 8px 10px; border-bottom: 1px solid #222; margin-bottom: 4px; }
-        .nav-item { width: 100%; padding: 15px 16px; border-radius: 14px; border: 1px solid #282828; background: rgba(0, 0, 0, 0.55); color: var(--text-main); font-family: 'Impact'; font-size: 1rem; letter-spacing: 0.7px; text-align: left; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; transition: all 0.25s; }
+        .nav-item { width: 100%; padding: 14px 15px; border-radius: 14px; border: 1px solid #282828; background: rgba(0, 0, 0, 0.55); color: var(--text-main); font-family: 'Impact'; font-size: 0.95rem; letter-spacing: 0.7px; text-align: left; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; transition: all 0.25s; }
         .nav-item:hover { border-color: var(--blue-light); }
         .nav-item.active { background: linear-gradient(90deg, var(--blue-dark), var(--blue-light)); border-color: var(--blue-light); color: white; box-shadow: 0 6px 20px rgba(255, 46, 46, 0.35); }
-        .nav-tag { font-size: 0.72rem; background: rgba(0, 0, 0, 0.45); padding: 3px 8px; border-radius: 6px; flex-shrink: 0; }
+        .nav-tag { font-size: 0.7rem; background: rgba(0, 0, 0, 0.45); padding: 3px 8px; border-radius: 6px; flex-shrink: 0; }
         .user-main-area { flex: 1; padding: 40px 32px; display: flex; justify-content: center; align-items: flex-start; overflow-y: auto; }
-        .section-card { width: 100%; max-width: 860px; }
+        .section-card { width: 100%; max-width: 880px; }
         .section-title { color: var(--blue-light); font-size: 1.9rem; margin-bottom: 18px; letter-spacing: 1px; }
 
-        /* --- SECCIÓN NUEVA VERSIÓN (OFICIAL=ROJO, BETA=AZUL, SUB-BETA=VERDE, BETA ESPECIAL=LILA) --- */
+        /* --- SECCIÓN NUEVA VERSIÓN --- */
         .version-banner { background: linear-gradient(135deg, var(--blue-dark), var(--blue-light)); border-radius: 20px; padding: 26px; margin-bottom: 22px; color: white; box-shadow: 0 10px 30px rgba(255, 46, 46, 0.25); }
         .version-banner.ver-official { background: linear-gradient(135deg, #690000, #d32f2f); box-shadow: 0 10px 30px rgba(255, 59, 59, 0.28); border: 1px solid rgba(255, 90, 90, 0.45); }
         .version-banner.ver-subbeta { background: linear-gradient(135deg, #004d26, #00b85c); box-shadow: 0 10px 30px rgba(0, 230, 118, 0.25); }
@@ -94,18 +94,34 @@
         .ver-pill { background: rgba(255, 46, 46, 0.22); border: 1px solid var(--blue-light); color: #ff9b9b; font-family: monospace; font-size: 0.78rem; padding: 2px 9px; border-radius: 6px; font-weight: bold; }
         .changelog-item p { font-family: monospace; font-size: 0.88rem; color: #bbb; line-height: 1.45; }
 
-        /* Colores por tipo de versión */
         .changelog-item.ver-official { border-left-color: var(--official-red); }
         .changelog-item.ver-official .ver-pill { background: rgba(255, 59, 59, 0.2); border-color: var(--official-red); color: #ff8a8a; }
-
         .changelog-item.ver-beta { border-left-color: #2d5bff; }
         .changelog-item.ver-beta .ver-pill { background: rgba(45, 91, 255, 0.22); border-color: #2d5bff; color: #8ab4ff; }
-
         .changelog-item.ver-subbeta { border-left-color: var(--subbeta-green); }
         .changelog-item.ver-subbeta .ver-pill { background: rgba(0, 230, 118, 0.18); border-color: var(--subbeta-green); color: #69f0ae; }
-
         .changelog-item.ver-lilac { border-left-color: var(--lilac-main); }
         .changelog-item.ver-lilac .ver-pill { background: rgba(179, 136, 255, 0.2); border-color: var(--lilac-main); color: #d7b8ff; }
+
+        /* --- SECCIÓN YOUTUBE (@korean-studio01) --- */
+        .yt-header-banner { background: linear-gradient(135deg, #4a0000, #cc0000); border: 1px solid #ff4444; border-radius: 20px; padding: 22px; margin-bottom: 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+        .yt-header-banner h3 { font-size: 1.7rem; color: #fff; margin-bottom: 4px; }
+        .yt-header-banner p { font-family: monospace; font-size: 0.88rem; color: #ffd6d6; }
+        .yt-actions-row { display: flex; gap: 10px; flex-wrap: wrap; }
+        .btn-yt-link { background: #ffffff; color: #b70000; border: none; border-radius: 11px; padding: 11px 16px; font-family: 'Impact'; font-size: 0.9rem; letter-spacing: 0.6px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+        .btn-yt-refresh { background: rgba(0,0,0,0.45); color: #fff; border: 1px solid rgba(255,255,255,0.45); border-radius: 11px; padding: 11px 16px; font-family: 'Impact'; font-size: 0.9rem; letter-spacing: 0.6px; cursor: pointer; }
+        .yt-player-box { background: #050505; border: 1px solid #ff3b3b; border-radius: 18px; padding: 14px; margin-bottom: 20px; }
+        .yt-iframe-wrap { position: relative; width: 100%; padding-bottom: 56.25%; height: 0; overflow: hidden; border-radius: 12px; }
+        .yt-iframe-wrap iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
+        .yt-videos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+        .yt-video-card { background: rgba(12, 12, 14, 0.92); border: 1px solid #2e2e2e; border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; transition: transform 0.2s, border-color 0.2s; }
+        .yt-video-card:hover { transform: translateY(-2px); border-color: #ff3b3b; }
+        .yt-thumb-wrap { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; cursor: pointer; overflow: hidden; }
+        .yt-thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .yt-play-badge { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.28); font-size: 2rem; color: #fff; }
+        .yt-card-body { padding: 14px; display: flex; flex-direction: column; gap: 8px; flex: 1; justify-content: space-between; }
+        .yt-video-title { font-family: monospace; font-size: 0.92rem; font-weight: bold; color: #fff; line-height: 1.35; }
+        .yt-video-meta { font-family: monospace; font-size: 0.76rem; color: #999; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #222; padding-top: 8px; }
 
         /* --- SECCIÓN NOTAS --- */
         .note-input { text-align: left; font-family: monospace; font-size: 1rem; }
@@ -132,7 +148,7 @@
         .lightbox-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.92); z-index: 6000; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
         .lightbox-img { max-width: 92vw; max-height: 78vh; border-radius: 16px; border: 2px solid var(--blue-light); object-fit: contain; }
 
-        /* --- SECCIÓN GESTOR DE AUDIO Y CARPETAS (BETA 261412.1) --- */
+        /* --- SECCIÓN GESTOR DE AUDIO Y CARPETAS (BETA 261412.2) --- */
         .audio-top-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
         .btn-lilac { background: linear-gradient(90deg, #4a148c, #8e44ad, #b388ff); background-size: 200% auto; animation: flow 4s linear infinite; color: white; border: none; border-radius: 12px; padding: 13px 18px; font-family: 'Impact'; font-size: 0.98rem; letter-spacing: 0.6px; cursor: pointer; flex: 1; min-width: 170px; }
         .btn-secondary-box { background: rgba(255,255,255,0.06); border: 1px solid #3a3a3a; color: white; border-radius: 12px; padding: 13px 18px; font-family: 'Impact'; font-size: 0.98rem; letter-spacing: 0.6px; cursor: pointer; flex: 1; min-width: 170px; }
@@ -162,17 +178,19 @@
         .now-playing-sub { font-family: monospace; font-size: 0.82rem; color: #d1b3ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
         .now-playing-bar audio { width: 100%; height: 38px; border-radius: 10px; outline: none; }
 
-        /* Lista de audios */
+        /* Lista de audios con columna izquierda de Disco / Pista */
         .audios-list { display: flex; flex-direction: column; gap: 12px; }
         .audio-card { background: rgba(10, 10, 14, 0.88); border: 1px solid #2e2e36; border-left: 4px solid var(--lilac-main); border-radius: 16px; padding: 14px; display: flex; gap: 14px; align-items: center; }
+        .audio-track-badge { min-width: 58px; padding: 8px 6px; border-radius: 12px; background: rgba(255, 255, 255, 0.04); border: 1px solid #333; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; flex-shrink: 0; }
+        .audio-disc-lbl { font-family: monospace; font-size: 0.68rem; color: #aaa; letter-spacing: 0.5px; text-transform: uppercase; }
+        .audio-track-num { font-family: 'Impact', sans-serif; font-size: 1.28rem; line-height: 1.1; margin-top: 2px; }
         .audio-cover-wrap { position: relative; width: 78px; height: 78px; flex-shrink: 0; border-radius: 12px; overflow: hidden; border: 2px solid #333; background: #050505; cursor: pointer; }
         .audio-cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
-        .audio-cover-fallback { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 1.8rem; background: radial-gradient(circle, #2a1845 0%, #0d0d12 100%); color: var(--lilac-main); }
         .audio-meta-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
         .audio-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .audio-title-text { font-size: 1.12rem; color: #fff; word-break: break-word; }
         .audio-folder-pill { font-family: monospace; font-size: 0.72rem; padding: 2px 8px; border-radius: 6px; border: 1px solid; font-weight: bold; }
-        .audio-tags-line { font-family: monospace; font-size: 0.82rem; color: #bbb; line-height: 1.35; }
+        .audio-tags-line { font-family: monospace; font-size: 0.82rem; color: #bbb; line-height: 1.4; }
         .audio-comment-line { font-family: monospace; font-size: 0.76rem; color: #888; }
         .audio-actions-col { display: flex; flex-wrap: wrap; gap: 7px; justify-content: flex-end; }
         .btn-aud { padding: 7px 11px; border-radius: 9px; border: none; font-family: 'Impact'; font-size: 0.8rem; letter-spacing: 0.5px; cursor: pointer; color: white; }
@@ -181,7 +199,20 @@
         .btn-aud-edit { background: var(--blue-light); }
         .btn-aud-del { background: #800000; }
 
-        .cover-editor-preview { width: 110px; height: 110px; border-radius: 14px; object-fit: cover; border: 2px solid var(--lilac-main); background: #050505; display: block; margin: 0 auto 10px; }
+        .cover-editor-preview { width: 110px; height: 110px; border-radius: 14px; object-fit: cover; border: 2px solid var(--lilac-main); background: #140b24; display: block; margin: 0 auto 10px; }
+
+        /* --- COMENTARIOS Y SUGERENCIAS (USUARIOS Y ADMIN) --- */
+        .feedback-list { display: flex; flex-direction: column; gap: 14px; margin-top: 20px; }
+        .feedback-card { background: rgba(10, 10, 14, 0.9); border: 1px solid #2f2f38; border-left: 4px solid var(--blue-light); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+        .feedback-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+        .feedback-user-info { display: flex; align-items: center; gap: 10px; }
+        .feedback-avatar { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; border: 2px solid var(--blue-light); }
+        .feedback-cat-pill { font-family: monospace; font-size: 0.74rem; padding: 3px 9px; border-radius: 6px; background: rgba(255, 46, 46, 0.18); border: 1px solid var(--blue-light); color: #ff9b9b; font-weight: bold; }
+        .feedback-msg-body { font-family: monospace; font-size: 0.92rem; color: #eee; white-space: pre-wrap; line-height: 1.45; }
+        .admin-reply-box { background: rgba(179, 136, 255, 0.1); border: 1px solid rgba(179, 136, 255, 0.45); border-radius: 12px; padding: 12px; margin-top: 4px; }
+        .admin-reply-label { font-family: 'Impact'; font-size: 0.84rem; color: var(--lilac-main); letter-spacing: 0.6px; margin-bottom: 4px; }
+        .admin-reply-text { font-family: monospace; font-size: 0.88rem; color: #f0e6ff; white-space: pre-wrap; line-height: 1.4; }
+        .admin-reply-editor { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; border-top: 1px solid #222; padding-top: 10px; }
 
         /* --- ADMIN --- */
         .admin-wrap { padding: 92px 20px 30px; width: 100%; }
@@ -225,8 +256,8 @@
             .user-dashboard { flex-direction: column; padding-top: 40px; }
             .user-sidebar { width: 100%; border-right: none; border-bottom: 1px solid rgba(255, 46, 46, 0.35); padding: 54px 12px 14px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
             .sidebar-header { grid-column: 1 / -1; padding: 0 4px 6px; margin-bottom: 2px; font-size: 0.88rem; }
-            .nav-item { padding: 11px 10px; font-size: 0.84rem; border-radius: 11px; flex-direction: column; align-items: flex-start; gap: 4px; }
-            .nav-tag { font-size: 0.66rem; padding: 2px 6px; }
+            .nav-item { padding: 11px 10px; font-size: 0.8rem; border-radius: 11px; flex-direction: column; align-items: flex-start; gap: 4px; }
+            .nav-tag { font-size: 0.64rem; padding: 2px 6px; }
             .user-main-area { padding: 18px 12px 32px; }
             .section-title { font-size: 1.5rem; margin-bottom: 14px; }
             .version-banner { padding: 20px 16px; border-radius: 16px; }
@@ -243,24 +274,25 @@
             .edit-actions-row { flex-direction: column; gap: 8px; }
 
             .audio-card { flex-direction: column; align-items: stretch; }
+            .audio-track-badge { flex-direction: row; gap: 8px; padding: 6px 12px; }
             .audio-cover-wrap { width: 100%; height: 170px; }
             .audio-actions-col { justify-content: stretch; }
             .audio-actions-col .btn-aud { flex: 1; text-align: center; padding: 9px 8px; }
 
             .cropper-stage { width: 240px; height: 240px; }
             .admin-wrap { padding: 98px 12px 24px; }
-            .notes-grid, .images-grid { grid-template-columns: 1fr; }
+            .notes-grid, .images-grid, .yt-videos-grid { grid-template-columns: 1fr; }
         }
     </style>
 </head>
 <body>
-    <div class="title-bar">JOSHI ARCHIVE - BETA 261412.1</div>
+    <div class="title-bar">JOSHI ARCHIVE - BETA 261412.2</div>
     <img id="topIcon" src="/uploads/default.png" class="user-icon hidden" onclick="app.view('settings')">
 
     <div id="authView" class="split-container">
         <div class="dev-side">
             <div class="dev-box">
-                <h1>BETA 261412.1</h1>
+                <h1>BETA 261412.2</h1>
                 <p>Joshi Archive • Beta Especial</p>
             </div>
         </div>
@@ -277,7 +309,7 @@
 
             <!-- PANEL CREAR NUEVO USUARIO -->
             <div id="regBox" class="edit-panel-box hidden" style="margin:auto;">
-                <h2 class="edit-title">CREAR NUEVO USUARIO — B261412.1</h2>
+                <h2 class="edit-title">CREAR NUEVO USUARIO — B261412.2</h2>
 
                 <div class="edit-avatar-wrap">
                     <img id="regFotoPreview" src="/uploads/default.png" class="edit-avatar-preview" onclick="document.getElementById('regFoto').click()">
@@ -336,7 +368,7 @@
         </div>
 
         <div id="settingsEditView" class="edit-panel-box hidden">
-            <h2 class="edit-title">EDITAR PERFIL — B261412.1</h2>
+            <h2 class="edit-title">EDITAR PERFIL — B261412.2</h2>
 
             <div class="edit-avatar-wrap">
                 <img id="editFotoPreview" src="" class="edit-avatar-preview" onclick="document.getElementById('editFotoInput').click()">
@@ -394,6 +426,7 @@
                 <option value="py">servidor.py</option>
                 <option value="users">Usuarios Registrados</option>
                 <option value="audio">Gestor de Audio y Carpetas</option>
+                <option value="feedback">Comentarios y Sugerencias</option>
             </select>
 
             <div id="codeEditorContainer">
@@ -435,6 +468,18 @@
 
             <!-- CONTENEDOR ADMIN PARA GESTIONAR AUDIOS Y CARPETAS GLOBALES -->
             <div id="adminAudioContainer" class="hidden" style="margin-top:14px;"></div>
+
+            <!-- CONTENEDOR ADMIN PARA COMENTARIOS Y SUGERENCIAS (UNO POR UNO) -->
+            <div id="adminFeedbackContainer" class="hidden" style="margin-top:14px;">
+                <div class="admin-mgmt-bar">
+                    <div class="admin-stats">
+                        <div>TOTAL MENSAJES: <span id="statTotalFeedback">0</span></div>
+                        <div>PENDIENTES: <span id="statPendingFeedback" style="color:#ffab00;">0</span></div>
+                    </div>
+                    <button type="button" class="btn-action btn-promote" onclick="app.loadAdminFeedback()">ACTUALIZAR BUZÓN</button>
+                </div>
+                <div id="adminFeedbackList" class="feedback-list"></div>
+            </div>
         </div>
     </div>
 
@@ -444,7 +489,15 @@
             <div class="sidebar-header">MENÚ DE USUARIO</div>
             <button id="navVersion" class="nav-item active" onclick="app.userTab('version')">
                 <span>NUEVA VERSIÓN</span>
-                <span class="nav-tag" style="color:#d7b8ff;">B261412.1</span>
+                <span class="nav-tag" style="color:#d7b8ff;">B261412.2</span>
+            </button>
+            <button id="navAbout" class="nav-item" onclick="app.userTab('about')">
+                <span>SOBRE MI</span>
+                <span class="nav-tag">PERFIL</span>
+            </button>
+            <button id="navYoutube" class="nav-item" onclick="app.userTab('youtube')">
+                <span>CANAL DE YOUTUBE</span>
+                <span class="nav-tag" style="color:#ff8a8a;">VIDEOS</span>
             </button>
             <button id="navNotes" class="nav-item" onclick="app.userTab('notes')">
                 <span>NOTAS</span>
@@ -458,16 +511,27 @@
                 <span>AUDIO</span>
                 <span class="nav-tag" style="color:#d7b8ff;">MÚSICA</span>
             </button>
+            <button id="navFeedback" class="nav-item" onclick="app.userTab('feedback')">
+                <span>COMENTARIOS Y SUGERENCIAS</span>
+                <span class="nav-tag">BUZÓN</span>
+            </button>
         </aside>
 
         <main class="user-main-area">
-            <!-- 1. SECCIÓN NUEVA VERSIÓN (OFICIAL=ROJO, BETA=AZUL, SUB-BETA=VERDE, BETA ESPECIAL=LILA) -->
+            <!-- 1. SECCIÓN NUEVA VERSIÓN -->
             <section id="userSecVersion" class="glass-panel section-card">
                 <div class="version-banner ver-lilac">
-                    <h3>JOSHI ARCHIVE — BETA 261412.1</h3>
-                    <p>Biblioteca global de audio • Tema rojo • Audios de hasta 100 MB</p>
+                    <h3>JOSHI ARCHIVE — BETA 261412.2</h3>
+                    <p>Metadatos de disco y pista • Canal de YouTube en vivo • Comentarios y Sugerencias</p>
                 </div>
                 <div id="changelogList" class="changelog-list">
+                    <div class="changelog-item ver-lilac" data-version="BETA 261412.2">
+                        <div class="changelog-header">
+                            <h4>NÚMERO DE DISCO Y PISTA, PRODUCTOR, CANAL DE YOUTUBE Y BUZÓN DE SUGERENCIAS</h4>
+                            <span class="ver-pill">BETA 261412.2</span>
+                        </div>
+                        <p>Se actualizó el icono predeterminado de audio, se añadieron etiquetas de número de disco, número de canción, productor y compositor ordenadas al costado izquierdo, se integró la sección Sobre Mi, el feed automático del canal @korean-studio01 y el buzón de Comentarios y Sugerencias con respuestas individuales del administrador.</p>
+                    </div>
                     <div class="changelog-item ver-lilac" data-version="BETA 261412.1">
                         <div class="changelog-header">
                             <h4>JOSHI ARCHIVE, BIBLIOTECA DE AUDIO COMPARTIDA Y SOPORTE DE HASTA 100 MB</h4>
@@ -520,7 +584,38 @@
                 </div>
             </section>
 
-            <!-- 2. SECCIÓN NOTAS -->
+            <!-- 2. SECCIÓN SOBRE MI (EN BLANCO DE MOMENTO) -->
+            <section id="userSecAbout" class="glass-panel section-card hidden" style="min-height: 260px;"></section>
+
+            <!-- 3. SECCIÓN CANAL DE YOUTUBE (@korean-studio01) -->
+            <section id="userSecYoutube" class="glass-panel section-card hidden">
+                <div class="yt-header-banner">
+                    <div>
+                        <h3>CANAL DE YOUTUBE — @korean-studio01</h3>
+                        <p>Últimos videos y lanzamientos sincronizados automáticamente</p>
+                    </div>
+                    <div class="yt-actions-row">
+                        <a href="https://www.youtube.com/@korean-studio01" target="_blank" rel="noopener noreferrer" class="btn-yt-link">ABRIR CANAL</a>
+                        <button type="button" class="btn-yt-refresh" onclick="app.loadYoutubeFeed(true)">ACTUALIZAR</button>
+                    </div>
+                </div>
+
+                <div id="ytPlayerContainer" class="yt-player-box hidden">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:10px;">
+                        <span id="ytNowPlayingTitle" style="font-family:monospace; font-size:0.92rem; color:#fff;">Reproduciendo video</span>
+                        <button type="button" class="btn-note-del" onclick="app.closeYoutubePlayer()">CERRAR REPRODUCTOR</button>
+                    </div>
+                    <div class="yt-iframe-wrap">
+                        <iframe id="ytEmbedIframe" src="" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+                    </div>
+                </div>
+
+                <div id="ytVideosGrid" class="yt-videos-grid">
+                    <p class="images-empty-msg" style="grid-column:1/-1;">Cargando videos de @korean-studio01...</p>
+                </div>
+            </section>
+
+            <!-- 4. SECCIÓN NOTAS -->
             <section id="userSecNotes" class="glass-panel section-card hidden">
                 <h2 class="section-title">BLOC DE NOTAS</h2>
                 <input type="text" id="noteTitle" class="note-input" placeholder="Título de la nota...">
@@ -529,7 +624,7 @@
                 <div id="notesList" class="notes-grid"></div>
             </section>
 
-            <!-- 3. SECCIÓN IMÁGENES SUBIDAS -->
+            <!-- 5. SECCIÓN IMÁGENES SUBIDAS -->
             <section id="userSecImages" class="glass-panel section-card hidden">
                 <h2 class="section-title">IMÁGENES SUBIDAS</h2>
 
@@ -545,7 +640,7 @@
                 </div>
             </section>
 
-            <!-- 4. SECCIÓN AUDIO (USUARIOS: VER CARPETAS, REPRODUCIR Y DESCARGAR; ADMIN: GESTIÓN COMPLETA) -->
+            <!-- 6. SECCIÓN AUDIO -->
             <section id="userSecAudio" class="glass-panel section-card hidden">
                 <div id="sharedAudioWorkspace">
                     <h2 class="section-title" style="color:var(--lilac-main);">AUDIO Y CARPETAS</h2>
@@ -567,7 +662,7 @@
                     <!-- REPRODUCTOR ACTIVO -->
                     <div id="nowPlayingBar" class="now-playing-bar hidden">
                         <div class="now-playing-top">
-                            <img id="npCover" src="/uploads/default.png" class="now-playing-cover">
+                            <img id="npCover" src="/uploads/default_audio.svg" class="now-playing-cover">
                             <div class="now-playing-info">
                                 <div id="npTitle" class="now-playing-title">Selecciona un audio</div>
                                 <div id="npSub" class="now-playing-sub">Artista • Álbum</div>
@@ -582,6 +677,27 @@
                         <p class="images-empty-msg">Cargando biblioteca de audio...</p>
                     </div>
                 </div>
+            </section>
+
+            <!-- 7. SECCIÓN COMENTARIOS Y SUGERENCIAS -->
+            <section id="userSecFeedback" class="glass-panel section-card hidden">
+                <h2 class="section-title">COMENTARIOS Y SUGERENCIAS</h2>
+                <p style="font-family:monospace; font-size:0.88rem; color:#bbb; margin-bottom:14px;">Envía tus comentarios, ideas de canciones o sugerencias para Joshi Archive. El administrador podrá responder cada mensaje directamente aquí.</p>
+
+                <label class="edit-field-label" for="feedbackCategory">TIPO DE MENSAJE</label>
+                <select id="feedbackCategory" class="edit-input">
+                    <option value="Sugerencia">Sugerencia</option>
+                    <option value="Comentario">Comentario</option>
+                    <option value="Petición de Audio">Petición de Audio</option>
+                    <option value="Reporte">Reporte / Error</option>
+                </select>
+
+                <label class="edit-field-label" for="feedbackMessage">TU COMENTARIO O SUGERENCIA</label>
+                <textarea id="feedbackMessage" class="note-input" rows="4" placeholder="Escribe aquí tu comentario o sugerencia..."></textarea>
+
+                <button id="btnSendFeedback" type="button" class="btn-animated" onclick="app.submitFeedback()">ENVIAR MENSAJE</button>
+
+                <div id="userFeedbackList" class="feedback-list"></div>
             </section>
         </main>
     </div>
@@ -622,7 +738,7 @@
             <input type="hidden" id="editAudioId">
 
             <div class="edit-avatar-wrap">
-                <img id="audioCoverPreview" src="/uploads/default.png" class="cover-editor-preview" onclick="document.getElementById('audioCoverInput').click()" title="Cambiar portada">
+                <img id="audioCoverPreview" src="/uploads/default_audio.svg" class="cover-editor-preview" onclick="document.getElementById('audioCoverInput').click()" title="Cambiar portada">
                 <input type="file" id="audioCoverInput" accept="image/*" class="hidden" onchange="app.handleAudioCoverSelect(this.files[0])">
                 <div class="avatar-btn-group">
                     <button type="button" class="edit-avatar-btn" style="border-color:var(--lilac-main);" onclick="document.getElementById('audioCoverInput').click()">ELEGIR PORTADA</button>
@@ -638,6 +754,17 @@
             <label class="edit-field-label" for="audioFolderSelect">CARPETA ASIGNADA</label>
             <select id="audioFolderSelect" class="edit-input"></select>
 
+            <div style="display:flex; gap:10px;">
+                <div style="flex:1;">
+                    <label class="edit-field-label" for="audioTagDisco">N° DE DISCO</label>
+                    <input type="text" id="audioTagDisco" class="edit-input" placeholder="Ej. 1">
+                </div>
+                <div style="flex:1;">
+                    <label class="edit-field-label" for="audioTagCancion">N° DE CANCIÓN</label>
+                    <input type="text" id="audioTagCancion" class="edit-input" placeholder="Ej. 01">
+                </div>
+            </div>
+
             <label class="edit-field-label" for="audioTagTitulo">TÍTULO</label>
             <input type="text" id="audioTagTitulo" class="edit-input" placeholder="Nombre de la canción o audio">
 
@@ -646,6 +773,17 @@
 
             <label class="edit-field-label" for="audioTagAlbum">ÁLBUM</label>
             <input type="text" id="audioTagAlbum" class="edit-input" placeholder="Nombre del álbum">
+
+            <div style="display:flex; gap:10px;">
+                <div style="flex:1;">
+                    <label class="edit-field-label" for="audioTagProductor">PRODUCTOR</label>
+                    <input type="text" id="audioTagProductor" class="edit-input" placeholder="Productor(es)...">
+                </div>
+                <div style="flex:1;">
+                    <label class="edit-field-label" for="audioTagCompositor">COMPOSITOR</label>
+                    <input type="text" id="audioTagCompositor" class="edit-input" placeholder="Compositor(es)...">
+                </div>
+            </div>
 
             <div style="display:flex; gap:10px;">
                 <div style="flex:1;">
@@ -675,6 +813,6 @@
         <button type="button" class="btn-animated" style="max-width:220px; margin-top:14px;" onclick="app.closeLightbox()">CERRAR</button>
     </div>
 
-    <script src="/static/js/main.js?v=2614121"></script>
+    <script src="/static/js/main.js?v=2614122"></script>
 </body>
 </html>
