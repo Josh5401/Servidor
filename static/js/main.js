@@ -83,8 +83,13 @@ const app = {
         document.getElementById('setNombre').innerText = this.currentUser.nombre;
         document.getElementById('setUserRank').innerText = this.currentUser.tipo.toUpperCase();
         document.getElementById('authView').classList.add('hidden');
-        if (this.currentUser.tipo === 'admin') { this.view('admin'); this.loadCode(); }
-        else { this.view('userPanel'); }
+        if (this.currentUser.tipo === 'admin') {
+            this.view('admin');
+            this.loadCode();
+        } else {
+            this.view('userPanel');
+            this.userTab('version');
+        }
     },
 
     view(v) {
@@ -95,6 +100,78 @@ const app = {
         else if (v === 'admin') { document.getElementById('adminView').classList.remove('hidden'); this.lastView = 'adminView'; }
         else if (v === 'userPanel') { document.getElementById('userPanelView').classList.remove('hidden'); this.lastView = 'userPanelView'; }
         else if (v === 'back') { document.getElementById('settingsView').classList.add('hidden'); document.getElementById(this.lastView).classList.remove('hidden'); }
+    },
+
+    userTab(tab) {
+        const tabs = {
+            version: { btn: 'navVersion', sec: 'userSecVersion' },
+            notes: { btn: 'navNotes', sec: 'userSecNotes' },
+            math: { btn: 'navMath', sec: 'userSecMath' }
+        };
+        Object.values(tabs).forEach(t => {
+            document.getElementById(t.btn).classList.remove('active');
+            document.getElementById(t.sec).classList.add('hidden');
+        });
+        document.getElementById(tabs[tab].btn).classList.add('active');
+        document.getElementById(tabs[tab].sec).classList.remove('hidden');
+        if (tab === 'notes') this.renderNotes();
+    },
+
+    getNotesKey() {
+        return `logic_notes_${this.currentUser?.correo || 'guest'}`;
+    },
+
+    saveNote() {
+        const title = document.getElementById('noteTitle').value.trim();
+        const body = document.getElementById('noteBody').value.trim();
+        if (!title && !body) return alert("Escribe un título o contenido para la nota.");
+
+        const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]');
+        notes.unshift({
+            id: Date.now(),
+            title: title || 'Sin título',
+            body,
+            date: new Date().toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' })
+        });
+        localStorage.setItem(this.getNotesKey(), JSON.stringify(notes));
+        document.getElementById('noteTitle').value = '';
+        document.getElementById('noteBody').value = '';
+        this.renderNotes();
+    },
+
+    deleteNote(id) {
+        const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]').filter(n => n.id !== id);
+        localStorage.setItem(this.getNotesKey(), JSON.stringify(notes));
+        this.renderNotes();
+    },
+
+    escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    },
+
+    renderNotes() {
+        const container = document.getElementById('notesList');
+        const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]');
+        if (notes.length === 0) {
+            container.innerHTML = '<p style="color:#777; font-family:monospace; grid-column:1/-1; text-align:center; padding:15px;">Aún no tienes notas guardadas.</p>';
+            return;
+        }
+        container.innerHTML = notes.map(n => `
+            <div class="note-card">
+                <div>
+                    <h4>${this.escapeHtml(n.title)}</h4>
+                    <p style="margin-top:8px;">${this.escapeHtml(n.body)}</p>
+                </div>
+                <div class="note-footer">
+                    <span>${n.date}</span>
+                    <button class="btn-note-del" onclick="app.deleteNote(${n.id})">ELIMINAR</button>
+                </div>
+            </div>
+        `).join('');
     },
 
     async loadCode() {
