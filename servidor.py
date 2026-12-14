@@ -4,6 +4,7 @@ import os
 import shutil
 import base64
 import json
+import time
 import urllib.request
 import urllib.error
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -143,7 +144,33 @@ class TursoHTTPConnection:
 def get_db():
     if USE_TURSO:
         return TursoHTTPConnection(TURSO_URL, TURSO_TOKEN)
-    return sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
+    conn.execute("PRAGMA busy_timeout = 30000")
+    return conn
+
+
+def run_db(fn):
+    last_err = None
+    for attempt in range(5):
+        conn = None
+        try:
+            conn = get_db()
+            result = fn(conn)
+            conn.commit()
+            return result
+        except Exception as e:
+            last_err = e
+            if "locked" in str(e).lower() and attempt < 4:
+                time.sleep(0.25 * (attempt + 1))
+                continue
+            raise
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+    raise last_err
 
 
 def fetch_one_dict(cursor):
@@ -160,6 +187,29 @@ def fetch_all_dicts(cursor):
         return []
     cols = [col[0] for col in cursor.description]
     return [dict(zip(cols, r)) for r in rows]
+
+
+def touch_presence(cur, correo, is_init=False):
+    if not correo:
+        return
+    now = int(time.time())
+    cur.execute("SELECT last_seen, session_start FROM usuarios WHERE LOWER(correo) = LOWER(?)", (correo,))
+    row = cur.fetchone()
+    if not row:
+        return
+    prev_seen = int(row[0]) if row[0] and str(row[0]).isdigit() else 0
+    sess_start = int(row[1]) if row[1] and str(row[1]).isdigit() else 0
+
+    if is_init or prev_seen == 0 or sess_start == 0 or (now - prev_seen) > 180:
+        sess_start = now
+        mins = 0
+    else:
+        mins = max(1, (now - sess_start) // 60)
+
+    cur.execute(
+        "UPDATE usuarios SET last_seen = ?, session_start = ?, active_minutes = ? WHERE LOWER(correo) = LOWER(?)",
+        (str(now), str(sess_start), mins, correo)
+    )
 
 
 def get_file_map():
@@ -203,10 +253,8 @@ def push_to_github(repo_path, content, token):
 
 
 def init_db():
-    try:
-        conn = get_db()
+    def _setup(conn):
         cur = conn.cursor()
-
         cur.execute('''
             CREATE TABLE IF NOT EXISTS usuarios (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -216,23 +264,53 @@ def init_db():
                 foto TEXT DEFAULT 'default.png',
                 rango TEXT DEFAULT 'User',
                 fecha_nac TEXT,
-                user_unico TEXT UNIQUE
+                user_unico TEXT UNIQUE,
+                last_seen TEXT,
+                session_start TEXT,
+                active_minutes INTEGER DEFAULT 0
             )
         ''')
 
+        for col_def in [
+            "last_seen TEXT",
+            "session_start TEXT",
+            "active_minutes INTEGER DEFAULT 0"
+        ]:
+            try:
+                cur.execute(f"ALTER TABLE usuarios ADD COLUMN {col_def}")
+            except Exception:
+                pass
+
+        # Si Turso está vacío, migra los usuarios base del archivo local
+        if USE_TURSO:
+            cur.execute("SELECT COUNT(*) FROM usuarios")
+            total = cur.fetchone()[0]
+            local_seed = os.path.join(BASE_DIR, 'usuarios_sistema.db')
+            if total == 0 and os.path.exists(local_seed):
+                try:
+                    lconn = sqlite3.connect(local_seed)
+                    lcur = lconn.cursor()
+                    lcur.execute("SELECT nombre, correo, password, foto, rango, fecha_nac, user_unico FROM usuarios")
+                    for row in lcur.fetchall():
+                        cur.execute('''
+                            INSERT OR IGNORE INTO usuarios (nombre, correo, password, foto, rango, fecha_nac, user_unico)
+                            VALUES (?, ?, ?, ?, ?, ?, ?)
+                        ''', row)
+                    lconn.close()
+                except Exception as me:
+                    print("Aviso migración Turso:", me)
+
         mi_correo = "avion18040@gmail.com"
         cur.execute("SELECT id FROM usuarios WHERE correo = ?", (mi_correo,))
-        existe = cur.fetchone()
-
-        if not existe:
+        if not cur.fetchone():
             hash_pass = generate_password_hash('123095', method='pbkdf2:sha256')
             cur.execute('''
                 INSERT INTO usuarios (nombre, correo, password, rango, user_unico, fecha_nac)
                 VALUES ('Admin Logic', ?, ?, 'Admin', 'Avion18', 'B2.11')
             ''', (mi_correo, hash_pass))
 
-        conn.commit()
-        conn.close()
+    try:
+        run_db(_setup)
     except Exception as e:
         print("Aviso init_db:", e)
 
@@ -275,26 +353,27 @@ def get_upload(filename):
 @app.route('/api/register', methods=['POST'])
 def register():
     data = request.json
-    try:
-        conn = get_db()
+    now_str = str(int(time.time()))
+
+    def _insert(conn):
         cur = conn.cursor()
         hash_pass = generate_password_hash(data['password'], method='pbkdf2:sha256')
-
         cur.execute('''
-            INSERT INTO usuarios (nombre, correo, password, fecha_nac, user_unico, rango)
-            VALUES (?, ?, ?, ?, ?, 'User')
+            INSERT INTO usuarios (nombre, correo, password, fecha_nac, user_unico, rango, last_seen, session_start, active_minutes)
+            VALUES (?, ?, ?, ?, ?, 'User', ?, ?, 0)
         ''', (
             data['nombre'],
             data['correo'],
             hash_pass,
             data['fecha_nac'],
-            data['user_unico']
+            data['user_unico'],
+            now_str,
+            now_str
         ))
 
-        conn.commit()
-        conn.close()
+    try:
+        run_db(_insert)
         return jsonify({"status": "success"})
-
     except Exception as e:
         err = str(e)
         if "UNIQUE" in err.upper() or "CONSTRAINT" in err.upper():
@@ -305,17 +384,36 @@ def register():
 @app.route('/api/login', methods=['POST'])
 def login():
     data = request.json
-    try:
-        conn = get_db()
+
+    def _auth(conn):
         cur = conn.cursor()
-        cur.execute("SELECT * FROM usuarios WHERE correo = ?", (data['email'],))
+        cur.execute("SELECT * FROM usuarios WHERE LOWER(correo) = LOWER(?)", (data['email'],))
         user = fetch_one_dict(cur)
-        conn.close()
-
         if user and check_password_hash(user['password'], data['password']):
-            return jsonify({"status": "success", **user})
+            touch_presence(cur, user['correo'], is_init=True)
+            return user
+        return None
 
+    try:
+        user = run_db(_auth)
+        if user:
+            return jsonify({"status": "success", **user})
         return jsonify({"status": "error", "message": "Denegado"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/ping', methods=['POST'])
+def ping_activity():
+    data = request.get_json(silent=True) or {}
+    correo = (data.get('correo') or '').strip().lower()
+    is_init = bool(data.get('init'))
+    if not correo:
+        return jsonify({"status": "ignored"})
+
+    try:
+        run_db(lambda conn: touch_presence(conn.cursor(), correo, is_init=is_init))
+        return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
@@ -341,12 +439,11 @@ def upload_photo():
                 f.write(raw_bytes)
             valor_foto = nombre_archivo
 
-        conn = get_db()
-        cur = conn.cursor()
-        cur.execute("UPDATE usuarios SET foto=? WHERE correo=?", (valor_foto, correo))
-        conn.commit()
-        conn.close()
+        def _save_photo(conn):
+            cur = conn.cursor()
+            cur.execute("UPDATE usuarios SET foto=? WHERE correo=?", (valor_foto, correo))
 
+        run_db(_save_photo)
         return jsonify({"status": "success", "foto": valor_foto})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
@@ -354,15 +451,28 @@ def upload_photo():
 
 @app.route('/api/admin/users', methods=['GET', 'POST'])
 def admin_users():
-    try:
-        conn = get_db()
+    data = request.get_json(silent=True) or {}
+    viewer_correo = (data.get('correo') or '').strip().lower()
+
+    def _list(conn):
         cur = conn.cursor()
+        if viewer_correo:
+            touch_presence(cur, viewer_correo, is_init=False)
         cur.execute(
-            "SELECT id, nombre, correo, foto, rango, fecha_nac, user_unico FROM usuarios ORDER BY id ASC"
+            """SELECT id, nombre, correo, foto, rango, fecha_nac, user_unico,
+                      last_seen, session_start, active_minutes
+               FROM usuarios ORDER BY id ASC"""
         )
-        users = fetch_all_dicts(cur)
-        conn.close()
-        return jsonify({"status": "success", "users": users})
+        return fetch_all_dicts(cur)
+
+    try:
+        users = run_db(_list)
+        return jsonify({
+            "status": "success",
+            "users": users,
+            "server_now": int(time.time()),
+            "db_mode": "TURSO CLOUD" if USE_TURSO else "SQLITE LOCAL"
+        })
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
@@ -376,21 +486,21 @@ def admin_toggle_rank():
     if nuevo_rango not in ('Admin', 'User'):
         return jsonify({"status": "error", "message": "Rango inválido"})
 
-    try:
-        conn = get_db()
+    def _toggle(conn):
         cur = conn.cursor()
         cur.execute("SELECT correo FROM usuarios WHERE id = ?", (user_id,))
         row = cur.fetchone()
         if not row:
-            conn.close()
-            return jsonify({"status": "error", "message": "Usuario no encontrado"})
+            return "Usuario no encontrado"
         if row[0] == "avion18040@gmail.com":
-            conn.close()
-            return jsonify({"status": "error", "message": "No se puede modificar el administrador principal"})
-
+            return "No se puede modificar el administrador principal"
         cur.execute("UPDATE usuarios SET rango = ? WHERE id = ?", (nuevo_rango, user_id))
-        conn.commit()
-        conn.close()
+        return None
+
+    try:
+        err_msg = run_db(_toggle)
+        if err_msg:
+            return jsonify({"status": "error", "message": err_msg})
         return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
@@ -399,21 +509,22 @@ def admin_toggle_rank():
 @app.route('/api/admin/delete_user', methods=['POST'])
 def admin_delete_user():
     user_id = request.json.get('id')
-    try:
-        conn = get_db()
+
+    def _delete(conn):
         cur = conn.cursor()
         cur.execute("SELECT correo FROM usuarios WHERE id = ?", (user_id,))
         row = cur.fetchone()
         if not row:
-            conn.close()
-            return jsonify({"status": "error", "message": "Usuario no encontrado"})
+            return "Usuario no encontrado"
         if row[0] == "avion18040@gmail.com":
-            conn.close()
-            return jsonify({"status": "error", "message": "No se puede eliminar al administrador principal"})
-
+            return "No se puede eliminar al administrador principal"
         cur.execute("DELETE FROM usuarios WHERE id = ?", (user_id,))
-        conn.commit()
-        conn.close()
+        return None
+
+    try:
+        err_msg = run_db(_delete)
+        if err_msg:
+            return jsonify({"status": "error", "message": err_msg})
         return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
