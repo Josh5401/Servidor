@@ -8,7 +8,7 @@ const app = {
     usersRefreshTimer: null,
     pendingAvatarFile: null,
 
-    init() { console.log("Logic System Beta 2.2 Online"); },
+    init() { console.log("Logic System Beta 3 Online"); },
 
     photoUrl(foto, cacheBust = false) {
         if (!foto) return '/uploads/default.png';
@@ -52,22 +52,26 @@ const app = {
     },
 
     openReg() {
-        document.getElementById('loginBox').classList.add('hidden');
-        document.getElementById('welcomeBox').classList.add('hidden');
-        document.getElementById('regNombre').value = '';
-        document.getElementById('regUser').value = '';
-        document.getElementById('regCorreo').value = '';
-        document.getElementById('regPass').value = '';
-        document.getElementById('regCumple').value = '';
-        document.getElementById('regFoto').value = '';
-        document.getElementById('regFotoPreview').src = '/uploads/default.png';
-        document.getElementById('regBox').classList.remove('hidden');
+        const regBox = document.getElementById('regBox');
+        if (!regBox) {
+            alert("No se encontró el panel de registro en index.html.");
+            return;
+        }
+        document.getElementById('loginBox')?.classList.add('hidden');
+        document.getElementById('welcomeBox')?.classList.add('hidden');
+        ['regNombre', 'regUser', 'regCorreo', 'regPass', 'regCumple', 'regFoto'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+        const prev = document.getElementById('regFotoPreview');
+        if (prev) prev.src = '/uploads/default.png';
+        regBox.classList.remove('hidden');
     },
 
     closeReg() {
-        document.getElementById('regBox').classList.add('hidden');
-        document.getElementById('welcomeBox').classList.add('hidden');
-        document.getElementById('loginBox').classList.remove('hidden');
+        document.getElementById('regBox')?.classList.add('hidden');
+        document.getElementById('welcomeBox')?.classList.add('hidden');
+        document.getElementById('loginBox')?.classList.remove('hidden');
     },
 
     regStep(n) {
@@ -106,7 +110,7 @@ const app = {
             password,
             user_unico: apodo,
             cumpleanos,
-            fecha_nac: 'B2.2'
+            fecha_nac: 'B3'
         };
 
         try {
@@ -565,7 +569,7 @@ const app = {
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${statusHtml}</td>
-                    <td>${this.escapeHtml(u.fecha_nac || 'B2.2')}${cumpleText}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'B3')}${cumpleText}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
