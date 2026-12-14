@@ -83,7 +83,7 @@ class TursoHTTPCursor:
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "LogicSystem/3.0"
+                "User-Agent": "LogicSystem/3.1"
             },
             method="POST"
         )
@@ -189,6 +189,18 @@ def fetch_all_dicts(cursor):
     return [dict(zip(cols, r)) for r in rows]
 
 
+def ensure_user_images_table(cur):
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS user_images (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            correo TEXT NOT NULL,
+            titulo TEXT,
+            imagen TEXT NOT NULL,
+            created_at TEXT
+        )
+    ''')
+
+
 def touch_presence(cur, correo, is_init=False):
     if not correo:
         return
@@ -272,6 +284,8 @@ def init_db():
             )
         ''')
 
+        ensure_user_images_table(cur)
+
         for col_def in [
             "cumpleanos TEXT",
             "last_seen TEXT",
@@ -307,7 +321,7 @@ def init_db():
             hash_pass = generate_password_hash('123095', method='pbkdf2:sha256')
             cur.execute('''
                 INSERT INTO usuarios (nombre, correo, password, rango, user_unico, fecha_nac)
-                VALUES ('Admin Logic', ?, ?, 'Admin', 'Avion18', 'B3')
+                VALUES ('Admin Logic', ?, ?, 'Admin', 'Avion18', 'B3.1')
             ''', (mi_correo, hash_pass))
 
     try:
@@ -381,7 +395,7 @@ def register():
             nombre,
             correo,
             hash_pass,
-            data.get('fecha_nac', 'B3'),
+            data.get('fecha_nac', 'B3.1'),
             apodo,
             cumpleanos,
             now_str,
@@ -513,6 +527,90 @@ def upload_photo():
 
         run_db(_save_photo)
         return jsonify({"status": "success", "foto": valor_foto})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/user_images/list', methods=['POST'])
+def list_user_images():
+    data = request.get_json(silent=True) or {}
+    correo = (data.get('correo') or '').strip().lower()
+    if not correo:
+        return jsonify({"status": "error", "message": "Correo requerido"})
+
+    def _get_imgs(conn):
+        cur = conn.cursor()
+        ensure_user_images_table(cur)
+        cur.execute(
+            "SELECT id, titulo, imagen, created_at FROM user_images WHERE LOWER(correo) = LOWER(?) ORDER BY id DESC",
+            (correo,)
+        )
+        return fetch_all_dicts(cur)
+
+    try:
+        images = run_db(_get_imgs)
+        return jsonify({"status": "success", "images": images})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/user_images/upload', methods=['POST'])
+def upload_user_image():
+    foto = request.files.get('foto')
+    correo = (request.form.get('correo') or '').strip().lower()
+    titulo = (request.form.get('titulo') or '').strip()
+
+    if not foto or not correo:
+        return jsonify({"status": "error", "message": "Selecciona una imagen primero"})
+
+    try:
+        raw_bytes = foto.read()
+        if len(raw_bytes) > 850 * 1024:
+            return jsonify({"status": "error", "message": "La imagen es demasiado pesada"})
+
+        mime = foto.mimetype or 'image/jpeg'
+        if USE_TURSO:
+            valor_img = f"data:{mime};base64,{base64.b64encode(raw_bytes).decode('utf-8')}"
+        else:
+            nombre_archivo = f"gal_{int(time.time() * 1000)}_{correo.replace('@', '_')}.jpg"
+            ruta = os.path.join(app.config['UPLOAD_FOLDER'], nombre_archivo)
+            with open(ruta, 'wb') as f:
+                f.write(raw_bytes)
+            valor_img = nombre_archivo
+
+        fecha_str = time.strftime("%d/%m/%Y %H:%M")
+
+        def _insert_img(conn):
+            cur = conn.cursor()
+            ensure_user_images_table(cur)
+            cur.execute(
+                "INSERT INTO user_images (correo, titulo, imagen, created_at) VALUES (?, ?, ?, ?)",
+                (correo, titulo, valor_img, fecha_str)
+            )
+
+        run_db(_insert_img)
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/user_images/delete', methods=['POST'])
+def delete_user_image():
+    data = request.get_json(silent=True) or {}
+    img_id = data.get('id')
+    correo = (data.get('correo') or '').strip().lower()
+
+    if not img_id or not correo:
+        return jsonify({"status": "error", "message": "Datos incompletos"})
+
+    def _del_img(conn):
+        cur = conn.cursor()
+        ensure_user_images_table(cur)
+        cur.execute("DELETE FROM user_images WHERE id = ? AND LOWER(correo) = LOWER(?)", (img_id, correo))
+
+    try:
+        run_db(_del_img)
+        return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
