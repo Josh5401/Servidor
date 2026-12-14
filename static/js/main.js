@@ -3,7 +3,7 @@ const app = {
     lastView: 'authView',
     tempAuth: null,
 
-    init() { console.log("Logic System General 1.0 Online"); },
+    init() { console.log("Logic System General 2.0 Online"); },
 
     regStep(n) {
         const steps = ['loginBox', 'regStep1', 'regStep2', 'regStep3', 'welcomeBox'];
@@ -22,7 +22,7 @@ const app = {
             correo: document.getElementById('regCorreo').value.trim().toLowerCase(),
             password: document.getElementById('regPass').value,
             user_unico: document.getElementById('regUser').value,
-            fecha_nac: 'G1.0'
+            fecha_nac: 'G2.0'
         };
         const res = await fetch('/api/register', {
             method: 'POST',
@@ -98,6 +98,19 @@ const app = {
 
     async loadCode() {
         const file = document.getElementById('fileSel').value;
+        const editorBox = document.getElementById('codeEditorContainer');
+        const usersBox = document.getElementById('usersListContainer');
+
+        if (file === 'users') {
+            editorBox.classList.add('hidden');
+            usersBox.classList.remove('hidden');
+            await this.loadUsers();
+            return;
+        }
+
+        usersBox.classList.add('hidden');
+        editorBox.classList.remove('hidden');
+
         const res = await fetch('/api/admin/load_file', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -106,15 +119,42 @@ const app = {
         if (res.status === 'success') document.getElementById('editor').value = res.content;
     },
 
+    async loadUsers() {
+        const tbody = document.getElementById('usersTableBody');
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Cargando usuarios...</td></tr>';
+
+        const res = await fetch('/api/admin/users', { method: 'POST' }).then(r => r.json());
+        if (res.status === 'success') {
+            tbody.innerHTML = res.users.map(u => `
+                <tr>
+                    <td>#${u.id}</td>
+                    <td><img src="/uploads/${u.foto || 'default.png'}" class="table-avatar"></td>
+                    <td>${u.nombre}</td>
+                    <td style="color:var(--blue-light);">@${u.user_unico}</td>
+                    <td>${u.correo}</td>
+                    <td><span class="badge-rank ${u.rango.toLowerCase() === 'admin' ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
+                    <td>${u.fecha_nac || 'G1.0'}</td>
+                </tr>
+            `).join('');
+        } else {
+            tbody.innerHTML = `<tr><td colspan="7" style="color:red; text-align:center;">Error: ${res.message}</td></tr>`;
+        }
+    },
+
     async save() {
         const file = document.getElementById('fileSel').value;
+        if (file === 'users') return;
         const content = document.getElementById('editor').value;
         const res = await fetch('/api/admin/save_file', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({ file, content })
         }).then(r => r.json());
-        if (res.status === 'success') alert("Kernel Actualizado");
+        if (res.status === 'success') {
+            alert(res.message || "Kernel Actualizado");
+        } else {
+            alert("Error al guardar: " + (res.message || "No se pudo guardar"));
+        }
     },
 
     logic(val) {
