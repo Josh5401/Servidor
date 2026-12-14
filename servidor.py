@@ -196,6 +196,14 @@ def fetch_all_dicts(cursor):
     return [dict(zip(cols, r)) for r in rows]
 
 
+def is_admin_user(cur, correo):
+    if not correo:
+        return False
+    cur.execute("SELECT rango FROM usuarios WHERE LOWER(correo) = LOWER(?)", (correo,))
+    row = cur.fetchone()
+    return bool(row and str(row[0] or '').strip().lower() == 'admin')
+
+
 def ensure_user_images_table(cur):
     cur.execute('''
         CREATE TABLE IF NOT EXISTS user_images (
@@ -699,21 +707,13 @@ def delete_user_image():
         return jsonify({"status": "error", "message": str(e)})
 
 
-# --- CARPETAS DE AUDIO ---
+# --- CARPETAS DE AUDIO (COMPARTIDAS PARA TODOS; GESTIONADAS SOLO POR ADMIN) ---
 @app.route('/api/audio_folders/list', methods=['POST'])
 def list_audio_folders():
-    data = request.get_json(silent=True) or {}
-    correo = (data.get('correo') or '').strip().lower()
-    if not correo:
-        return jsonify({"status": "error", "message": "Correo requerido"})
-
     def _get(conn):
         cur = conn.cursor()
         ensure_audio_tables(cur)
-        cur.execute(
-            "SELECT id, nombre, color, created_at FROM audio_folders WHERE LOWER(correo) = LOWER(?) ORDER BY id ASC",
-            (correo,)
-        )
+        cur.execute("SELECT id, nombre, color, created_at FROM audio_folders ORDER BY id ASC")
         return fetch_all_dicts(cur)
 
     try:
@@ -737,14 +737,19 @@ def create_audio_folder():
 
     def _ins(conn):
         cur = conn.cursor()
+        if not is_admin_user(cur, correo):
+            return "Solo el administrador puede crear carpetas"
         ensure_audio_tables(cur)
         cur.execute(
             "INSERT INTO audio_folders (correo, nombre, color, created_at) VALUES (?, ?, ?, ?)",
             (correo, nombre, color, fecha_str)
         )
+        return None
 
     try:
-        run_db(_ins)
+        err = run_db(_ins)
+        if err:
+            return jsonify({"status": "error", "message": err})
         return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
@@ -763,14 +768,19 @@ def update_audio_folder():
 
     def _upd(conn):
         cur = conn.cursor()
+        if not is_admin_user(cur, correo):
+            return "Solo el administrador puede editar carpetas"
         ensure_audio_tables(cur)
         cur.execute(
-            "UPDATE audio_folders SET nombre = ?, color = ? WHERE id = ? AND LOWER(correo) = LOWER(?)",
-            (nombre, color, folder_id, correo)
+            "UPDATE audio_folders SET nombre = ?, color = ? WHERE id = ?",
+            (nombre, color, folder_id)
         )
+        return None
 
     try:
-        run_db(_upd)
+        err = run_db(_upd)
+        if err:
+            return jsonify({"status": "error", "message": err})
         return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
@@ -787,39 +797,32 @@ def delete_audio_folder():
 
     def _del(conn):
         cur = conn.cursor()
+        if not is_admin_user(cur, correo):
+            return "Solo el administrador puede eliminar carpetas"
         ensure_audio_tables(cur)
-        cur.execute(
-            "UPDATE user_audios SET folder_id = NULL WHERE folder_id = ? AND LOWER(correo) = LOWER(?)",
-            (folder_id, correo)
-        )
-        cur.execute(
-            "DELETE FROM audio_folders WHERE id = ? AND LOWER(correo) = LOWER(?)",
-            (folder_id, correo)
-        )
+        cur.execute("UPDATE user_audios SET folder_id = NULL WHERE folder_id = ?", (folder_id,))
+        cur.execute("DELETE FROM audio_folders WHERE id = ?", (folder_id,))
+        return None
 
     try:
-        run_db(_del)
+        err = run_db(_del)
+        if err:
+            return jsonify({"status": "error", "message": err})
         return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
 
-# --- GESTOR DE AUDIO COMPLETO (HASTA 100 MB SIN FRAGMENTOS) ---
+# --- GESTOR DE AUDIO COMPARTIDO (ADMIN SUBE/EDITA/ELIMINA; TODOS REPRODUCEN Y DESCARGAN) ---
 @app.route('/api/user_audios/list', methods=['POST'])
 def list_user_audios():
-    data = request.get_json(silent=True) or {}
-    correo = (data.get('correo') or '').strip().lower()
-    if not correo:
-        return jsonify({"status": "error", "message": "Correo requerido"})
-
     def _get(conn):
         cur = conn.cursor()
         ensure_audio_tables(cur)
         cur.execute(
             """SELECT id, folder_id, titulo, artista, album, genero, anio, comentarios,
                       portada, audio_src, filename, mime_type, created_at
-               FROM user_audios WHERE LOWER(correo) = LOWER(?) ORDER BY id DESC""",
-            (correo,)
+               FROM user_audios ORDER BY id DESC"""
         )
         return fetch_all_dicts(cur)
 
@@ -840,6 +843,14 @@ def prepare_audio_upload():
 
     if not correo:
         return jsonify({"status": "error", "message": "Correo requerido"})
+
+    try:
+        allowed = run_db(lambda conn: is_admin_user(conn.cursor(), correo))
+        if not allowed:
+            return jsonify({"status": "error", "message": "Solo el administrador puede subir audios."})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
     if file_size <= 0:
         return jsonify({"status": "error", "message": "El archivo de audio está vacío"})
     if file_size > MAX_AUDIO_BYTES:
@@ -929,6 +940,8 @@ def save_cloud_audio():
 
     def _ins(conn):
         cur = conn.cursor()
+        if not is_admin_user(cur, correo):
+            return "Solo el administrador puede guardar audios"
         ensure_audio_tables(cur)
         cur.execute(
             """INSERT INTO user_audios
@@ -938,9 +951,12 @@ def save_cloud_audio():
             (correo, folder_id, titulo, artista, album, genero, anio, comentarios,
              portada, audio_url, orig_name, mime, fecha_str)
         )
+        return None
 
     try:
-        run_db(_ins)
+        err = run_db(_ins)
+        if err:
+            return jsonify({"status": "error", "message": err})
         return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
@@ -953,6 +969,13 @@ def upload_user_audio_direct():
 
     if not audio_file or not correo:
         return jsonify({"status": "error", "message": "Selecciona un archivo de audio"})
+
+    try:
+        allowed = run_db(lambda conn: is_admin_user(conn.cursor(), correo))
+        if not allowed:
+            return jsonify({"status": "error", "message": "Solo el administrador puede subir audios."})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
 
     raw_bytes = audio_file.read()
     if len(raw_bytes) > MAX_AUDIO_BYTES:
@@ -1018,17 +1041,22 @@ def update_user_audio():
 
     def _upd(conn):
         cur = conn.cursor()
+        if not is_admin_user(cur, correo):
+            return "Solo el administrador puede editar etiquetas"
         ensure_audio_tables(cur)
         cur.execute(
             """UPDATE user_audios
                SET folder_id = ?, titulo = ?, artista = ?, album = ?, genero = ?,
                    anio = ?, comentarios = ?, portada = ?
-               WHERE id = ? AND LOWER(correo) = LOWER(?)""",
-            (folder_id, titulo, artista, album, genero, anio, comentarios, portada, audio_id, correo)
+               WHERE id = ?""",
+            (folder_id, titulo, artista, album, genero, anio, comentarios, portada, audio_id)
         )
+        return None
 
     try:
-        run_db(_upd)
+        err = run_db(_upd)
+        if err:
+            return jsonify({"status": "error", "message": err})
         return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
@@ -1045,11 +1073,10 @@ def delete_user_audio():
 
     def _del(conn):
         cur = conn.cursor()
+        if not is_admin_user(cur, correo):
+            return "Solo el administrador puede eliminar audios"
         ensure_audio_tables(cur)
-        cur.execute(
-            "SELECT audio_src FROM user_audios WHERE id = ? AND LOWER(correo) = LOWER(?)",
-            (audio_id, correo)
-        )
+        cur.execute("SELECT audio_src FROM user_audios WHERE id = ?", (audio_id,))
         row = cur.fetchone()
         if row and row[0] and not str(row[0]).startswith(('http://', 'https://', 'data:')):
             ruta = os.path.join(app.config['UPLOAD_FOLDER'], row[0])
@@ -1058,13 +1085,13 @@ def delete_user_audio():
                     os.remove(ruta)
                 except Exception:
                     pass
-        cur.execute(
-            "DELETE FROM user_audios WHERE id = ? AND LOWER(correo) = LOWER(?)",
-            (audio_id, correo)
-        )
+        cur.execute("DELETE FROM user_audios WHERE id = ?", (audio_id,))
+        return None
 
     try:
-        run_db(_del)
+        err = run_db(_del)
+        if err:
+            return jsonify({"status": "error", "message": err})
         return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
