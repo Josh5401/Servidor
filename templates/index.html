@@ -3,12 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-    <title>LOGIC SYSTEM - OFICIAL 2</title>
+    <title>LOGIC SYSTEM - BETA 261412</title>
     <style>
         :root { 
             --blue-dark: #1a2a6c; --blue-light: #2d5bff; --danger: #800000;
             --official-red: #ff3b3b; --official-dark: #7a0000;
             --subbeta-green: #00e676; --subbeta-dark: #005c2e;
+            --lilac-main: #b388ff; --lilac-dark: #4a148c;
             --dark-bg: #0a0a0a; --glass: rgba(25, 25, 25, 0.95);
             --text-main: #ffffff; --panel-bg: rgba(20, 20, 20, 0.88);
         }
@@ -26,8 +27,8 @@
         .split-container { display: flex; width: 100%; min-height: 100vh; padding: 75px 40px 40px; gap: 40px; align-items: center; }
         .dev-side { flex: 1.2; display: flex; justify-content: center; }
         .dev-box { width: 360px; height: 360px; border-radius: 40px; background: linear-gradient(135deg, var(--blue-dark), var(--blue-light)); display: flex; flex-direction: column; align-items: center; justify-content: center; animation: pulse 4s infinite; box-shadow: 0 10px 50px rgba(45, 91, 255, 0.4); color: white; text-align: center; padding: 20px; }
-        .dev-box h1 { font-size: 3.4rem; margin: 0; line-height: 1.05; }
-        .dev-box p { font-size: 1.4rem; opacity: 0.92; margin-top: 8px; }
+        .dev-box h1 { font-size: 2.9rem; margin: 0; line-height: 1.05; }
+        .dev-box p { font-size: 1.35rem; opacity: 0.92; margin-top: 8px; }
 
         .glass-panel { width: 100%; background: var(--glass); backdrop-filter: blur(25px); border-radius: 30px; padding: 36px; border: 1px solid rgba(100,100,100,0.2); box-shadow: 0 20px 40px rgba(0,0,0,0.4); }
         input, select, textarea { width: 100%; padding: 14px; margin-bottom: 12px; border-radius: 12px; border: 1px solid #333; background: #000; color: white; text-align: center; font-family: 'Impact'; font-size: 1.05rem; }
@@ -43,8 +44,8 @@
         .settings-right { flex: 1; display: flex; flex-direction: column; gap: 10px; width: 100%; }
         .profile-pic-big { width: 180px; height: 180px; border-radius: 50%; border: 3px solid var(--blue-light); object-fit: cover; cursor: pointer; margin-bottom: 12px; background: #050505; }
         .profile-meta { font-family: monospace; font-size: 0.9rem; color: #bbb; margin-top: 3px; }
-        .edit-panel-box { width: 540px; max-width: 100%; background: var(--panel-bg); border-radius: 30px; padding: 28px; border: 1px solid var(--blue-light); box-shadow: 0 20px 50px rgba(0,0,0,0.75); }
-        .edit-title { text-align: center; color: var(--blue-light); font-size: 1.8rem; letter-spacing: 1px; margin-bottom: 16px; }
+        .edit-panel-box { width: 540px; max-width: 100%; background: var(--panel-bg); border-radius: 30px; padding: 28px; border: 1px solid var(--blue-light); box-shadow: 0 20px 50px rgba(0,0,0,0.75); max-height: 92vh; overflow-y: auto; }
+        .edit-title { text-align: center; color: var(--blue-light); font-size: 1.75rem; letter-spacing: 1px; margin-bottom: 16px; }
         .edit-avatar-wrap { display: flex; flex-direction: column; align-items: center; margin-bottom: 16px; }
         .edit-avatar-preview { width: 130px; height: 130px; border-radius: 50%; border: 3px solid var(--blue-light); object-fit: cover; cursor: pointer; background: #050505; box-shadow: 0 6px 22px rgba(45, 91, 255, 0.35); }
         .avatar-btn-group { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
@@ -74,15 +75,16 @@
         .nav-item.active { background: linear-gradient(90deg, var(--blue-dark), var(--blue-light)); border-color: var(--blue-light); color: white; box-shadow: 0 6px 20px rgba(45, 91, 255, 0.35); }
         .nav-tag { font-size: 0.72rem; background: rgba(0, 0, 0, 0.45); padding: 3px 8px; border-radius: 6px; flex-shrink: 0; }
         .user-main-area { flex: 1; padding: 40px 32px; display: flex; justify-content: center; align-items: flex-start; overflow-y: auto; }
-        .section-card { width: 100%; max-width: 820px; }
+        .section-card { width: 100%; max-width: 860px; }
         .section-title { color: var(--blue-light); font-size: 1.9rem; margin-bottom: 18px; letter-spacing: 1px; }
 
-        /* --- SECCIÓN NUEVA VERSIÓN (OFICIAL = ROJO, BETA = AZUL, SUB-BETA = VERDE) --- */
+        /* --- SECCIÓN NUEVA VERSIÓN (OFICIAL=ROJO, BETA=AZUL, SUB-BETA=VERDE, BETA ESPECIAL=LILA) --- */
         .version-banner { background: linear-gradient(135deg, var(--blue-dark), var(--blue-light)); border-radius: 20px; padding: 26px; margin-bottom: 22px; color: white; box-shadow: 0 10px 30px rgba(45, 91, 255, 0.25); }
         .version-banner.ver-official { background: linear-gradient(135deg, #690000, #d32f2f); box-shadow: 0 10px 30px rgba(255, 59, 59, 0.28); border: 1px solid rgba(255, 90, 90, 0.45); }
         .version-banner.ver-subbeta { background: linear-gradient(135deg, #004d26, #00b85c); box-shadow: 0 10px 30px rgba(0, 230, 118, 0.25); }
+        .version-banner.ver-lilac { background: linear-gradient(135deg, #3b136e, #8e44ad, #b388ff); box-shadow: 0 10px 30px rgba(179, 136, 255, 0.3); border: 1px solid rgba(179, 136, 255, 0.55); }
         .version-banner h3 { font-size: 2.1rem; margin-bottom: 6px; }
-        .version-banner p { font-family: monospace; font-size: 0.92rem; opacity: 0.92; }
+        .version-banner p { font-family: monospace; font-size: 0.92rem; opacity: 0.94; }
 
         .changelog-list { display: flex; flex-direction: column; gap: 12px; }
         .changelog-item { background: rgba(0, 0, 0, 0.65); border: 1px solid #2b2b2b; border-left: 4px solid var(--blue-light); border-radius: 12px; padding: 16px 20px; }
@@ -100,6 +102,9 @@
 
         .changelog-item.ver-subbeta { border-left-color: var(--subbeta-green); }
         .changelog-item.ver-subbeta .ver-pill { background: rgba(0, 230, 118, 0.18); border-color: var(--subbeta-green); color: #69f0ae; }
+
+        .changelog-item.ver-lilac { border-left-color: var(--lilac-main); }
+        .changelog-item.ver-lilac .ver-pill { background: rgba(179, 136, 255, 0.2); border-color: var(--lilac-main); color: #d7b8ff; }
 
         /* --- SECCIÓN NOTAS --- */
         .note-input { text-align: left; font-family: monospace; font-size: 1rem; }
@@ -126,9 +131,56 @@
         .lightbox-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.92); z-index: 6000; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
         .lightbox-img { max-width: 92vw; max-height: 78vh; border-radius: 16px; border: 2px solid var(--blue-light); object-fit: contain; }
 
-        /* --- CALCULADORA LÓGICA --- */
-        .calc-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin-top: 14px; }
-        .btn-calc { padding: 16px 8px; border-radius: 12px; border: none; background: #222; color: white; cursor: pointer; font-family: 'Impact'; font-size: 1.3rem; }
+        /* --- SECCIÓN GESTOR DE AUDIO Y CARPETAS (BETA 261412) --- */
+        .audio-top-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+        .btn-lilac { background: linear-gradient(90deg, #4a148c, #8e44ad, #b388ff); background-size: 200% auto; animation: flow 4s linear infinite; color: white; border: none; border-radius: 12px; padding: 13px 18px; font-family: 'Impact'; font-size: 0.98rem; letter-spacing: 0.6px; cursor: pointer; flex: 1; min-width: 170px; }
+        .btn-secondary-box { background: rgba(255,255,255,0.06); border: 1px solid #3a3a3a; color: white; border-radius: 12px; padding: 13px 18px; font-family: 'Impact'; font-size: 0.98rem; letter-spacing: 0.6px; cursor: pointer; flex: 1; min-width: 170px; }
+        .btn-secondary-box:hover { border-color: var(--lilac-main); }
+
+        .folders-bar-wrap { background: rgba(0, 0, 0, 0.55); border: 1px solid #282828; border-radius: 18px; padding: 14px; margin-bottom: 18px; }
+        .folders-bar-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-family: monospace; font-size: 0.82rem; color: #aaa; }
+        .folders-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+        .folder-chip { display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: 11px; background: rgba(15, 15, 15, 0.9); border: 1px solid #333; color: #ddd; font-family: monospace; font-size: 0.86rem; cursor: pointer; transition: transform 0.15s, border-color 0.2s; }
+        .folder-chip:hover { transform: translateY(-1px); }
+        .folder-chip.active { background: rgba(255, 255, 255, 0.12); color: #fff; font-weight: bold; box-shadow: 0 4px 14px rgba(0,0,0,0.45); }
+        .folder-dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
+        .folder-mini-edit { background: none; border: none; color: #999; font-size: 0.78rem; cursor: pointer; padding: 0 2px; }
+        .folder-mini-edit:hover { color: #fff; }
+
+        .color-swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+        .color-swatch { width: 32px; height: 32px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+        .color-swatch.selected { border-color: #fff; transform: scale(1.12); box-shadow: 0 0 10px rgba(255,255,255,0.5); }
+        .color-native-input { width: 42px; height: 34px; padding: 2px; margin: 0; border-radius: 8px; border: 1px solid #444; background: #000; cursor: pointer; }
+
+        /* Reproductor activo */
+        .now-playing-bar { background: linear-gradient(135deg, rgba(35, 18, 62, 0.95), rgba(16, 16, 22, 0.95)); border: 1px solid var(--lilac-main); border-radius: 18px; padding: 14px 16px; margin-bottom: 18px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 8px 26px rgba(179, 136, 255, 0.18); }
+        .now-playing-top { display: flex; align-items: center; gap: 14px; }
+        .now-playing-cover { width: 58px; height: 58px; border-radius: 12px; object-fit: cover; border: 2px solid var(--lilac-main); background: #0a0a0a; flex-shrink: 0; }
+        .now-playing-info { flex: 1; min-width: 0; }
+        .now-playing-title { font-size: 1.08rem; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .now-playing-sub { font-family: monospace; font-size: 0.82rem; color: #d1b3ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+        .now-playing-bar audio { width: 100%; height: 38px; border-radius: 10px; outline: none; }
+
+        /* Lista de audios */
+        .audios-list { display: flex; flex-direction: column; gap: 12px; }
+        .audio-card { background: rgba(10, 10, 14, 0.88); border: 1px solid #2e2e36; border-left: 4px solid var(--lilac-main); border-radius: 16px; padding: 14px; display: flex; gap: 14px; align-items: center; }
+        .audio-cover-wrap { position: relative; width: 78px; height: 78px; flex-shrink: 0; border-radius: 12px; overflow: hidden; border: 2px solid #333; background: #050505; cursor: pointer; }
+        .audio-cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .audio-cover-fallback { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 1.8rem; background: radial-gradient(circle, #2a1845 0%, #0d0d12 100%); color: var(--lilac-main); }
+        .audio-meta-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+        .audio-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .audio-title-text { font-size: 1.12rem; color: #fff; word-break: break-word; }
+        .audio-folder-pill { font-family: monospace; font-size: 0.72rem; padding: 2px 8px; border-radius: 6px; border: 1px solid; font-weight: bold; }
+        .audio-tags-line { font-family: monospace; font-size: 0.82rem; color: #bbb; line-height: 1.35; }
+        .audio-comment-line { font-family: monospace; font-size: 0.76rem; color: #888; }
+        .audio-actions-col { display: flex; flex-wrap: wrap; gap: 7px; justify-content: flex-end; }
+        .btn-aud { padding: 7px 11px; border-radius: 9px; border: none; font-family: 'Impact'; font-size: 0.8rem; letter-spacing: 0.5px; cursor: pointer; color: white; }
+        .btn-aud-play { background: #7c4dff; }
+        .btn-aud-dl { background: #00897b; }
+        .btn-aud-edit { background: #2d5bff; }
+        .btn-aud-del { background: #800000; }
+
+        .cover-editor-preview { width: 110px; height: 110px; border-radius: 14px; object-fit: cover; border: 2px solid var(--lilac-main); background: #050505; display: block; margin: 0 auto 10px; }
 
         /* --- ADMIN --- */
         .admin-wrap { padding: 92px 20px 30px; width: 100%; }
@@ -165,8 +217,8 @@
             .user-icon { width: 44px; height: 44px; top: 47px; right: 12px; }
             .split-container { flex-direction: column; padding: 66px 14px 30px; gap: 18px; justify-content: flex-start; }
             .dev-box { width: 175px; height: 175px; border-radius: 26px; padding: 12px; }
-            .dev-box h1 { font-size: 2.3rem; }
-            .dev-box p { font-size: 1rem; margin-top: 4px; }
+            .dev-box h1 { font-size: 2rem; }
+            .dev-box p { font-size: 0.95rem; margin-top: 4px; }
             .glass-panel { padding: 22px 15px; border-radius: 22px; }
 
             .user-dashboard { flex-direction: column; padding-top: 40px; }
@@ -177,7 +229,7 @@
             .user-main-area { padding: 18px 12px 32px; }
             .section-title { font-size: 1.5rem; margin-bottom: 14px; }
             .version-banner { padding: 20px 16px; border-radius: 16px; }
-            .version-banner h3 { font-size: 1.55rem; }
+            .version-banner h3 { font-size: 1.5rem; }
             .changelog-item { padding: 14px; }
             .changelog-header h4 { font-size: 1rem; }
 
@@ -186,8 +238,13 @@
             .settings-left { align-items: center; min-width: unset; }
             .profile-pic-big { width: 135px; height: 135px; }
             .edit-panel-box { padding: 20px 15px; border-radius: 22px; }
-            .edit-title { font-size: 1.45rem; }
+            .edit-title { font-size: 1.4rem; }
             .edit-actions-row { flex-direction: column; gap: 8px; }
+
+            .audio-card { flex-direction: column; align-items: stretch; }
+            .audio-cover-wrap { width: 100%; height: 170px; }
+            .audio-actions-col { justify-content: stretch; }
+            .audio-actions-col .btn-aud { flex: 1; text-align: center; padding: 9px 8px; }
 
             .cropper-stage { width: 240px; height: 240px; }
             .admin-wrap { padding: 98px 12px 24px; }
@@ -196,11 +253,11 @@
     </style>
 </head>
 <body>
-    <div class="title-bar">LOGIC SYSTEM - OFICIAL 2</div>
+    <div class="title-bar">LOGIC SYSTEM - BETA 261412</div>
     <img id="topIcon" src="/uploads/default.png" class="user-icon hidden" onclick="app.view('settings')">
 
     <div id="authView" class="split-container">
-        <div class="dev-side"><div class="dev-box"><h1>OFICIAL 2</h1><p>Versión Oficial</p></div></div>
+        <div class="dev-side"><div class="dev-box"><h1>BETA 261412</h1><p>Versión Beta Especial</p></div></div>
         <div style="flex:1; width:100%;">
             <!-- INICIO DE SESIÓN -->
             <div id="loginBox" class="glass-panel" style="max-width:480px; margin:auto;">
@@ -214,7 +271,7 @@
 
             <!-- PANEL CREAR NUEVO USUARIO -->
             <div id="regBox" class="edit-panel-box hidden" style="margin:auto;">
-                <h2 class="edit-title">CREAR NUEVO USUARIO — V2</h2>
+                <h2 class="edit-title">CREAR NUEVO USUARIO — B261412</h2>
 
                 <div class="edit-avatar-wrap">
                     <img id="regFotoPreview" src="/uploads/default.png" class="edit-avatar-preview" onclick="document.getElementById('regFoto').click()">
@@ -257,7 +314,6 @@
 
     <!-- PANEL DE AJUSTES (ADMIN Y USUARIO) -->
     <div id="settingsView" class="settings-overlay hidden">
-        <!-- VISTA PRINCIPAL DE AJUSTES -->
         <div id="settingsMainView" class="settings-container">
             <div class="settings-left">
                 <img id="setFoto" src="" class="profile-pic-big" onclick="app.openEditProfile()" title="Editar perfil">
@@ -273,9 +329,8 @@
             </div>
         </div>
 
-        <!-- SUBPANEL DE EDICIÓN DE PERFIL -->
         <div id="settingsEditView" class="edit-panel-box hidden">
-            <h2 class="edit-title">EDITAR PERFIL — V2</h2>
+            <h2 class="edit-title">EDITAR PERFIL — B261412</h2>
 
             <div class="edit-avatar-wrap">
                 <img id="editFotoPreview" src="" class="edit-avatar-preview" onclick="document.getElementById('editFotoInput').click()">
@@ -324,6 +379,7 @@
         </div>
     </div>
 
+    <!-- PANEL ADMIN -->
     <div id="adminView" class="admin-wrap hidden">
         <div class="glass-panel" style="max-width:1250px; margin:auto;">
             <select id="fileSel" onchange="app.loadCode()">
@@ -378,7 +434,7 @@
             <div class="sidebar-header">MENÚ DE USUARIO</div>
             <button id="navVersion" class="nav-item active" onclick="app.userTab('version')">
                 <span>NUEVA VERSIÓN</span>
-                <span class="nav-tag">OFICIAL 2</span>
+                <span class="nav-tag" style="color:#d7b8ff;">B261412</span>
             </button>
             <button id="navNotes" class="nav-item" onclick="app.userTab('notes')">
                 <span>NOTAS</span>
@@ -388,20 +444,27 @@
                 <span>IMÁGENES SUBIDAS</span>
                 <span class="nav-tag">GALERÍA</span>
             </button>
-            <button id="navMath" class="nav-item" onclick="app.userTab('math')">
-                <span>MATEMÁTICAS</span>
-                <span class="nav-tag">LÓGICA</span>
+            <button id="navAudio" class="nav-item" onclick="app.userTab('audio')">
+                <span>AUDIO</span>
+                <span class="nav-tag" style="color:#d7b8ff;">MÚSICA</span>
             </button>
         </aside>
 
         <main class="user-main-area">
-            <!-- 1. SECCIÓN NUEVA VERSIÓN (OFICIAL = ROJO, BETA = AZUL, SUB-BETA = VERDE) -->
+            <!-- 1. SECCIÓN NUEVA VERSIÓN (OFICIAL=ROJO, BETA=AZUL, SUB-BETA=VERDE, BETA 261412=LILA) -->
             <section id="userSecVersion" class="glass-panel section-card">
-                <div class="version-banner ver-official">
-                    <h3>LOGIC SYSTEM — OFICIAL 2</h3>
-                    <p>Diseño adaptable a teléfono • Editor de encuadre de perfil • Sesión persistente (10 min)</p>
+                <div class="version-banner ver-lilac">
+                    <h3>LOGIC SYSTEM — BETA 261412</h3>
+                    <p>Gestor de audio con reproductor y descarga • Portada y etiquetas editables • Carpetas de colores</p>
                 </div>
                 <div id="changelogList" class="changelog-list">
+                    <div class="changelog-item ver-lilac" data-version="BETA 261412">
+                        <div class="changelog-header">
+                            <h4>GESTOR DE AUDIO, PORTADAS, ETIQUETAS EDITABLES Y CARPETAS DE COLORES</h4>
+                            <span class="ver-pill">BETA 261412</span>
+                        </div>
+                        <p>Se sustituye el módulo de matemáticas por el nuevo gestor de audio: sube pistas con portada visible, reprodúcelas o descárgalas, edita sus etiquetas (título, artista, álbum, género, año, portada) y organízalas en carpetas personalizadas con nombre y color.</p>
+                    </div>
                     <div class="changelog-item ver-official" data-version="OFICIAL 2">
                         <div class="changelog-header">
                             <h4>LANZAMIENTO OFICIAL 2 — MÓVIL, EDITOR DE AVATAR Y SESIÓN PERSISTENTE</h4>
@@ -414,7 +477,7 @@
                             <h4>SECCIÓN IMÁGENES SUBIDAS E HISTORIAL DE VERSIONES</h4>
                             <span class="ver-pill">BETA 3.1</span>
                         </div>
-                        <p>Se añadió la sección Imágenes Subidas antes de Matemáticas con botón central para subir imágenes a tu galería personal en la nube, además de conservar en esta lista todas las actualizaciones anteriores.</p>
+                        <p>Se añadió la sección Imágenes Subidas con botón central para subir imágenes a tu galería personal en la nube, además de conservar en esta lista todas las actualizaciones anteriores.</p>
                     </div>
                     <div class="changelog-item ver-beta" data-version="BETA 3">
                         <div class="changelog-header">
@@ -432,10 +495,10 @@
                     </div>
                     <div class="changelog-item ver-subbeta" data-version="BETA 2.11">
                         <div class="changelog-header">
-                            <h4>MENÚ LATERAL MODULAR, NOTAS Y TABLA LÓGICA</h4>
+                            <h4>MENÚ LATERAL MODULAR Y BLOC DE NOTAS</h4>
                             <span class="ver-pill">BETA 2.11</span>
                         </div>
-                        <p>Acceso directo desde el costado izquierdo entre novedades del sistema, bloc de notas personal y generador de tablas de verdad proposicionales (P, Q, R).</p>
+                        <p>Acceso directo desde el costado izquierdo entre novedades del sistema y bloc de notas personal.</p>
                     </div>
                 </div>
             </section>
@@ -444,7 +507,7 @@
             <section id="userSecNotes" class="glass-panel section-card hidden">
                 <h2 class="section-title">BLOC DE NOTAS</h2>
                 <input type="text" id="noteTitle" class="note-input" placeholder="Título de la nota...">
-                <textarea id="noteBody" class="note-input" rows="4" placeholder="Escribe tus apuntes o fórmulas aquí..."></textarea>
+                <textarea id="noteBody" class="note-input" rows="4" placeholder="Escribe tus apuntes aquí..."></textarea>
                 <button class="btn-animated" onclick="app.saveNote()">GUARDAR NOTA</button>
                 <div id="notesList" class="notes-grid"></div>
             </section>
@@ -465,25 +528,125 @@
                 </div>
             </section>
 
-            <!-- 4. SECCIÓN MATEMÁTICAS (TABLA LÓGICA) -->
-            <section id="userSecMath" class="glass-panel section-card hidden" style="max-width:640px;">
-                <h2 class="section-title" style="text-align:center;">MATEMÁTICAS — TABLA LÓGICA</h2>
-                <input type="text" id="logicDisplay" readonly style="font-size:1.6rem; text-align:center; background:#000; color:white; margin-bottom:14px;">
-                <div class="calc-grid">
-                    <button class="btn-calc" onclick="app.logic('P')">P</button>
-                    <button class="btn-calc" onclick="app.logic('Q')">Q</button>
-                    <button class="btn-calc" onclick="app.logic('R')">R</button>
-                    <button class="btn-calc" style="background:var(--blue-light);" onclick="app.logic('¬')">¬</button>
-                    <button class="btn-calc" onclick="app.logic('(')">(</button>
-                    <button class="btn-calc" onclick="app.logic(')')">)</button>
-                    <button class="btn-calc" style="background:var(--blue-light);" onclick="app.logic('∧')">∧</button>
-                    <button class="btn-calc" style="background:var(--blue-light);" onclick="app.logic('∨')">∨</button>
-                    <button class="btn-calc" style="color:red; grid-column: span 2;" onclick="app.logic('C')">BORRAR</button>
-                    <button class="btn-calc" style="background:var(--blue-light); grid-column: span 2;" onclick="app.generateTable()">GENERAR</button>
+            <!-- 4. SECCIÓN AUDIO (REPRODUCTOR, DESCARGA, ETIQUETAS EDITABLES, PORTADA Y CARPETAS) -->
+            <section id="userSecAudio" class="glass-panel section-card hidden">
+                <h2 class="section-title" style="color:var(--lilac-main);">AUDIO Y CARPETAS</h2>
+
+                <div class="audio-top-actions">
+                    <button type="button" class="btn-lilac" onclick="app.openAudioUploadModal()">+ SUBIR AUDIO</button>
+                    <button type="button" class="btn-secondary-box" onclick="app.openFolderModal()">+ NUEVA CARPETA</button>
                 </div>
-                <div id="tableResult" style="margin-top:18px; background:#000; padding:14px; overflow-x:auto; font-family:monospace;"></div>
+
+                <!-- BARRA DE CARPETAS CON COLOR -->
+                <div class="folders-bar-wrap">
+                    <div class="folders-bar-header">
+                        <span>CARPETAS DE AUDIO</span>
+                        <span id="audioCountBadge">0 pistas</span>
+                    </div>
+                    <div id="audioFoldersBar" class="folders-chips"></div>
+                </div>
+
+                <!-- REPRODUCTOR ACTIVO -->
+                <div id="nowPlayingBar" class="now-playing-bar hidden">
+                    <div class="now-playing-top">
+                        <img id="npCover" src="/uploads/default.png" class="now-playing-cover">
+                        <div class="now-playing-info">
+                            <div id="npTitle" class="now-playing-title">Selecciona un audio</div>
+                            <div id="npSub" class="now-playing-sub">Artista • Álbum</div>
+                        </div>
+                        <button type="button" class="btn-aud btn-aud-dl" onclick="app.downloadCurrentAudio()">DESCARGAR</button>
+                    </div>
+                    <audio id="mainAudioPlayer" controls preload="metadata"></audio>
+                </div>
+
+                <!-- LISTA DE PISTAS DE AUDIO -->
+                <div id="audiosListContainer" class="audios-list">
+                    <p class="images-empty-msg">Sube un audio para poder escucharlo y editar sus etiquetas</p>
+                </div>
             </section>
         </main>
+    </div>
+
+    <!-- MODAL CREAR / EDITAR CARPETA DE AUDIO -->
+    <div id="folderModal" class="settings-overlay hidden">
+        <div class="edit-panel-box" style="border-color:var(--lilac-main);">
+            <h2 id="folderModalTitle" class="edit-title" style="color:var(--lilac-main);">NUEVA CARPETA DE AUDIO</h2>
+            <input type="hidden" id="editFolderId">
+
+            <label class="edit-field-label" for="folderNameInput">NOMBRE DE LA CARPETA</label>
+            <input type="text" id="folderNameInput" class="edit-input" placeholder="Ej. Favoritas, Instrumental, Clases...">
+
+            <label class="edit-field-label">COLOR DE LA CARPETA</label>
+            <div class="color-swatches" id="folderColorSwatches">
+                <button type="button" class="color-swatch selected" data-color="#b388ff" style="background:#b388ff;" onclick="app.pickFolderColor('#b388ff')"></button>
+                <button type="button" class="color-swatch" data-color="#2d5bff" style="background:#2d5bff;" onclick="app.pickFolderColor('#2d5bff')"></button>
+                <button type="button" class="color-swatch" data-color="#ff3b3b" style="background:#ff3b3b;" onclick="app.pickFolderColor('#ff3b3b')"></button>
+                <button type="button" class="color-swatch" data-color="#00e676" style="background:#00e676;" onclick="app.pickFolderColor('#00e676')"></button>
+                <button type="button" class="color-swatch" data-color="#ffab00" style="background:#ffab00;" onclick="app.pickFolderColor('#ffab00')"></button>
+                <button type="button" class="color-swatch" data-color="#ff4081" style="background:#ff4081;" onclick="app.pickFolderColor('#ff4081')"></button>
+                <button type="button" class="color-swatch" data-color="#00e5ff" style="background:#00e5ff;" onclick="app.pickFolderColor('#00e5ff')"></button>
+                <input type="color" id="folderColorCustom" class="color-native-input" value="#b388ff" oninput="app.pickFolderColor(this.value)">
+            </div>
+
+            <div class="edit-actions-row">
+                <button type="button" class="btn-lilac" onclick="app.saveFolder()">GUARDAR CARPETA</button>
+                <button type="button" id="btnDeleteFolder" class="btn-animated hidden" style="background:var(--danger);" onclick="app.deleteFolder()">ELIMINAR</button>
+                <button type="button" class="btn-animated" style="background:none; border:1px solid #444;" onclick="app.closeFolderModal()">CANCELAR</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL SUBIR / EDITAR ETIQUETAS Y PORTADA DE AUDIO -->
+    <div id="audioModal" class="settings-overlay hidden">
+        <div class="edit-panel-box" style="border-color:var(--lilac-main);">
+            <h2 id="audioModalTitle" class="edit-title" style="color:var(--lilac-main);">SUBIR AUDIO</h2>
+            <input type="hidden" id="editAudioId">
+
+            <div class="edit-avatar-wrap">
+                <img id="audioCoverPreview" src="/uploads/default.png" class="cover-editor-preview" onclick="document.getElementById('audioCoverInput').click()" title="Cambiar portada">
+                <input type="file" id="audioCoverInput" accept="image/*" class="hidden" onchange="app.handleAudioCoverSelect(this.files[0])">
+                <div class="avatar-btn-group">
+                    <button type="button" class="edit-avatar-btn" style="border-color:var(--lilac-main);" onclick="document.getElementById('audioCoverInput').click()">ELEGIR PORTADA</button>
+                    <button type="button" class="edit-avatar-btn" style="border-color:#555;" onclick="app.clearAudioCover()">SIN PORTADA</button>
+                </div>
+            </div>
+
+            <div id="audioFileSelectGroup">
+                <label class="edit-field-label" for="audioFileInput">ARCHIVO DE AUDIO (MP3, FLAC, WAV, OGG, M4A)</label>
+                <input type="file" id="audioFileInput" accept="audio/*" class="edit-input" onchange="app.handleAudioFilePicked(this.files[0])">
+            </div>
+
+            <label class="edit-field-label" for="audioFolderSelect">CARPETA ASIGNADA</label>
+            <select id="audioFolderSelect" class="edit-input"></select>
+
+            <label class="edit-field-label" for="audioTagTitulo">TÍTULO</label>
+            <input type="text" id="audioTagTitulo" class="edit-input" placeholder="Nombre de la canción o audio">
+
+            <label class="edit-field-label" for="audioTagArtista">ARTISTA</label>
+            <input type="text" id="audioTagArtista" class="edit-input" placeholder="Nombre del artista">
+
+            <label class="edit-field-label" for="audioTagAlbum">ÁLBUM</label>
+            <input type="text" id="audioTagAlbum" class="edit-input" placeholder="Nombre del álbum">
+
+            <div style="display:flex; gap:10px;">
+                <div style="flex:1;">
+                    <label class="edit-field-label" for="audioTagGenero">GÉNERO</label>
+                    <input type="text" id="audioTagGenero" class="edit-input" placeholder="Pop, K-Pop, Piano...">
+                </div>
+                <div style="width:120px;">
+                    <label class="edit-field-label" for="audioTagAnio">AÑO</label>
+                    <input type="text" id="audioTagAnio" class="edit-input" placeholder="2026">
+                </div>
+            </div>
+
+            <label class="edit-field-label" for="audioTagComentarios">ETIQUETAS / NOTAS</label>
+            <input type="text" id="audioTagComentarios" class="edit-input" placeholder="Notas, versión, letra o descripción...">
+
+            <div class="edit-actions-row">
+                <button type="button" id="btnSaveAudioModal" class="btn-lilac" onclick="app.saveAudioModal()">GUARDAR AUDIO</button>
+                <button type="button" class="btn-animated" style="background:none; border:1px solid #444;" onclick="app.closeAudioModal()">CANCELAR</button>
+            </div>
+        </div>
     </div>
 
     <!-- VISOR DE IMAGEN EN PANTALLA COMPLETA -->
@@ -493,6 +656,6 @@
         <button type="button" class="btn-animated" style="max-width:220px; margin-top:14px;" onclick="app.closeLightbox()">CERRAR</button>
     </div>
 
-    <script src="/static/js/main.js?v=2.0"></script>
+    <script src="/static/js/main.js?v=261412"></script>
 </body>
 </html>
