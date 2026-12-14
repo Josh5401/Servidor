@@ -227,7 +227,6 @@ def is_admin_email(correo):
 init_db()
 
 
-# --- RUTAS PRINCIPALES Y ESTÁTICOS ---
 @app.route('/')
 def index():
     return render_template('index.html')
@@ -249,7 +248,6 @@ def uploaded_file(filename):
     return send_from_directory(UPLOAD_FOLDER, filename)
 
 
-# --- AUTENTICACIÓN Y PERFIL ---
 @app.route('/api/register', methods=['POST'])
 def api_register():
     data = request.get_json(silent=True) or {}
@@ -358,7 +356,6 @@ def api_update_profile():
     })
 
 
-# --- SECCIÓN SOBRE MÍ ---
 @app.route('/api/about/get', methods=['POST'])
 def api_about_get():
     rows, _ = db_execute("SELECT setting_value FROM site_settings WHERE setting_key = ?", ["about_me"])
@@ -381,7 +378,6 @@ def api_about_save():
     return jsonify({"status": "success"})
 
 
-# --- CANAL DE YOUTUBE (@korean-studio01) EN VIVO ---
 def resolve_youtube_channel_id(handle):
     if YOUTUBE_CACHE.get("channel_id"):
         return YOUTUBE_CACHE["channel_id"]
@@ -462,7 +458,6 @@ def api_youtube_feed():
         return jsonify({"status": "error", "message": f"Error al consultar YouTube: {str(e)}"})
 
 
-# --- COMENTARIOS Y SUGERENCIAS (CON RESPUESTAS INDIVIDUALES DEL ADMIN) ---
 @app.route('/api/feedback/list', methods=['POST'])
 def api_feedback_list():
     rows, _ = db_execute("SELECT * FROM feedback_messages ORDER BY id DESC")
@@ -534,7 +529,6 @@ def api_feedback_delete():
     return jsonify({"status": "success"})
 
 
-# --- GESTOR DE CARPETAS Y AUDIOS COMPARTIDOS ---
 @app.route('/api/audio_folders/list', methods=['POST'])
 def api_audio_folders_list():
     rows, _ = db_execute("SELECT * FROM audio_folders ORDER BY id ASC")
@@ -740,7 +734,6 @@ def api_user_audios_delete():
     return jsonify({"status": "success"})
 
 
-# --- IMÁGENES SUBIDAS POR USUARIO ---
 @app.route('/api/user_images/list', methods=['POST'])
 def api_user_images_list():
     data = request.get_json(silent=True) or {}
@@ -780,7 +773,6 @@ def api_user_images_delete():
     return jsonify({"status": "success"})
 
 
-# --- ADMINISTRACIÓN DE USUARIOS Y EDITOR DE CÓDIGO ---
 @app.route('/api/admin/users', methods=['POST'])
 def api_admin_users():
     rows, _ = db_execute("SELECT id, nombre, correo, user_unico, rango, foto, cumpleanos, fecha_nac, last_seen, active_minutes FROM usuarios ORDER BY id ASC")
