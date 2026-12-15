@@ -1,0 +1,2416 @@
+const SESSION_KEY = 'logic_system_session_v2';
+const THEME_KEY = 'joshi_archive_theme_mode';
+const INACTIVITY_LIMIT_MS = 10 * 60 * 1000; // 10 minutos
+const MAX_AUDIO_BYTES = 100 * 1024 * 1024; // 100 MB máximo por archivo completo
+const YOUTUBE_CHANNEL_URL = 'https://youtube.com/@korean-studio01?si=PN0PnOPpdT0P6LsA';
+
+// Icono SVG de audio por defecto
+const AUDIO_DEFAULT_ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">' +
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0%" stop-color="#3b136e"/><stop offset="100%" stop-color="#8e44ad"/>' +
+    '</linearGradient></defs>' +
+    '<rect width="120" height="120" rx="18" fill="url(#g)"/>' +
+    '<path d="M46 78V38l36-8v40" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<circle cx="38" cy="80" r="10" fill="#ffffff"/>' +
+    '<circle cx="74" cy="72" r="10" fill="#ffffff"/>' +
+    '</svg>'
+);
+
+const app = {
+    currentUser: null,
+    lastView: 'userPanelView',
+    activeUserTab: 'version',
+    themeMode: 'auto',
+    tempAuth: null,
+    pendingDownloadAudioId: null,
+    usersCache: [],
+    serverNow: Math.floor(Date.now() / 1000),
+    pingTimer: null,
+    usersRefreshTimer: null,
+    inactivityTimer: null,
+    lastActivityWrite: 0,
+
+    // Archivos de avatar recortados listos para subir
+    pendingRegAvatarFile: null,
+    pendingAvatarFile: null,
+    regRawDataUrl: null,
+    editRawDataUrl: null,
+
+    // Estado del editor interactivo de avatar
+    cropState: {
+        mode: 'edit',
+        imgObj: null,
+        srcUrl: '',
+        zoom: 1,
+        x: 0,
+        y: 0,
+        dragging: false,
+        startX: 0,
+        startY: 0,
+        pinchStartDist: 0,
+        pinchStartZoom: 1
+    },
+
+    // Estado del módulo de Audio y Carpetas
+    audioFoldersCache: [],
+    userAudiosCache: [],
+    selectedFolderFilter: 'all',
+    selectedFolderColor: '#b388ff',
+    currentAudioCoverData: '',
+    currentPlayingAudio: null,
+
+    // Estado de Sobre Mí, YouTube y Comentarios
+    aboutMeText: '',
+    youtubeVideosCache: [],
+    feedbackCache: [],
+
+    isAdmin() {
+        return String(this.currentUser?.tipo || '').toLowerCase() === 'admin';
+    },
+
+    mountWorkspace(workspaceId, targetId) {
+        const ws = document.getElementById(workspaceId);
+        const target = document.getElementById(targetId);
+        if (ws && target && ws.parentElement !== target) {
+            target.appendChild(ws);
+        }
+    },
+
+    /* --- SISTEMA DE TEMA (NOCHE / BLANCO / ADAPTATIVO) --- */
+    initTheme() {
+        let saved = 'auto';
+        try {
+            saved = localStorage.getItem(THEME_KEY) || 'auto';
+        } catch (e) {}
+        this.setThemeMode(saved, false);
+
+        if (window.matchMedia) {
+            const mq = window.matchMedia('(prefers-color-scheme: light)');
+            const handler = () => {
+                if (this.themeMode === 'auto') this.applyEffectiveTheme('auto');
+            };
+            if (mq.addEventListener) mq.addEventListener('change', handler);
+            else if (mq.addListener) mq.addListener(handler);
+        }
+    },
+
+    setThemeMode(mode, persist = true) {
+        if (!['dark', 'light', 'auto'].includes(mode)) mode = 'auto';
+        this.themeMode = mode;
+        if (persist) {
+            try { localStorage.setItem(THEME_KEY, mode); } catch (e) {}
+        }
+        this.applyEffectiveTheme(mode);
+        this.updateThemeButtonsUI();
+    },
+
+    applyEffectiveTheme(mode) {
+        let isLight = false;
+        if (mode === 'light') {
+            isLight = true;
+        } else if (mode === 'auto') {
+            isLight = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+        }
+        document.documentElement.classList.toggle('light-mode', isLight);
+        document.body.classList.toggle('light-mode', isLight);
+    },
+
+    updateThemeButtonsUI() {
+        document.getElementById('themeBtnDark')?.classList.toggle('active', this.themeMode === 'dark');
+        document.getElementById('themeBtnLight')?.classList.toggle('active', this.themeMode === 'light');
+        document.getElementById('themeBtnAuto')?.classList.toggle('active', this.themeMode === 'auto');
+    },
+
+    async init() {
+        console.log("Joshi Archive Beta 4.1 Online");
+        this.initTheme();
+        this.applyVersionColors();
+        this.bindCropperEvents();
+        this.bindActivityListeners();
+        const coverPrev = document.getElementById('audioCoverPreview');
+        if (coverPrev) coverPrev.src = AUDIO_DEFAULT_ICON;
+        const npCov = document.getElementById('npCover');
+        if (npCov) npCov.src = AUDIO_DEFAULT_ICON;
+
+        const restored = await this.restoreSessionIfValid();
+        if (!restored) {
+            this.enterGuestHome();
+        }
+    },
+
+    enterGuestHome(noticeMsg = '') {
+        this.currentUser = null;
+        this.updateProfileUI();
+        document.getElementById('topIcon')?.classList.remove('hidden');
+        document.getElementById('authView')?.classList.add('hidden');
+        document.getElementById('adminView')?.classList.add('hidden');
+        document.getElementById('settingsView')?.classList.add('hidden');
+        document.getElementById('userPanelView')?.classList.remove('hidden');
+        this.lastView = 'userPanelView';
+        this.userTab(this.activeUserTab || 'version');
+        if (noticeMsg) {
+            this.showSessionNotice(noticeMsg);
+        }
+    },
+
+    returnToPublicHome() {
+        document.getElementById('authView')?.classList.add('hidden');
+        this.closeReg();
+        document.getElementById('topIcon')?.classList.remove('hidden');
+        if (this.currentUser && this.currentUser.tipo === 'admin') {
+            this.view('admin');
+        } else {
+            this.view('userPanel');
+        }
+    },
+
+    openAuthFromIcon(mode = 'login', noticeMsg = '') {
+        document.getElementById('settingsView')?.classList.add('hidden');
+        document.getElementById('userPanelView')?.classList.add('hidden');
+        document.getElementById('adminView')?.classList.add('hidden');
+        document.getElementById('authView')?.classList.remove('hidden');
+
+        if (mode === 'register') {
+            this.openReg();
+        } else {
+            this.closeReg();
+        }
+        this.showSessionNotice(noticeMsg);
+    },
+
+    goToAdminPanel() {
+        if (!this.isAdmin()) return;
+        document.getElementById('settingsView')?.classList.add('hidden');
+        this.view('admin');
+        this.loadCode();
+    },
+
+    onSettingsAvatarClick() {
+        if (this.currentUser) {
+            this.openEditProfile();
+        } else {
+            this.openAuthFromIcon('login');
+        }
+    },
+
+    async postJson(url, payload) {
+        const resp = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const raw = await resp.text();
+        let data = null;
+        try {
+            data = JSON.parse(raw);
+        } catch (e) {
+            throw new Error(`HTTP ${resp.status}: Respuesta inesperada del servidor`);
+        }
+        if (!resp.ok && data?.status !== 'error') {
+            throw new Error(data?.message || `Error HTTP ${resp.status}`);
+        }
+        return data;
+    },
+
+    uploadWithProgress(url, method, body, headers = {}, onProgress = null) {
+        return new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open(method, url, true);
+            Object.entries(headers).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+
+            if (xhr.upload && typeof onProgress === 'function') {
+                xhr.upload.onprogress = (e) => {
+                    if (e.lengthComputable) {
+                        const pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
+                        onProgress(pct);
+                    }
+                };
+            }
+
+            xhr.onload = () => {
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    resolve({ status: xhr.status, responseText: xhr.responseText });
+                } else {
+                    let msg = `Error HTTP ${xhr.status}`;
+                    try {
+                        const parsed = JSON.parse(xhr.responseText);
+                        msg = parsed?.error?.message || parsed?.message || msg;
+                    } catch (e) {}
+                    reject(new Error(msg));
+                }
+            };
+
+            xhr.onerror = () => reject(new Error("Error de red al subir el archivo de audio."));
+            xhr.send(body);
+        });
+    },
+
+    /* --- CÓDIGO DE COLORES POR TIPO DE VERSIÓN --- */
+    getVersionTier(text) {
+        const str = String(text || '').toLowerCase();
+        if (str.includes('oficial') || str.includes('official')) return 'ver-official';
+        if (str.includes('beta') && /\d{4,}/.test(str)) return 'ver-lilac';
+        if (str.includes('beta') && /\d+\.\d+/.test(str)) return 'ver-subbeta';
+        if (str.includes('beta')) return 'ver-beta';
+        return 'ver-beta';
+    },
+
+    applyVersionColors() {
+        document.querySelectorAll('.changelog-item').forEach(item => {
+            const label = item.getAttribute('data-version') || item.querySelector('.ver-pill')?.innerText || '';
+            const tier = this.getVersionTier(label);
+            item.classList.remove('ver-official', 'ver-beta', 'ver-subbeta', 'ver-lilac');
+            item.classList.add(tier);
+        });
+    },
+
+    /* --- PERSISTENCIA DE SESIÓN Y CIERRE POR 10 MIN DE INACTIVIDAD --- */
+    saveSessionState(touchNow = true) {
+        if (!this.currentUser) return;
+        const prev = this.readSessionState();
+        const payload = {
+            user: this.currentUser,
+            lastView: this.lastView,
+            activeUserTab: this.activeUserTab,
+            lastActivity: touchNow ? Date.now() : (prev?.lastActivity || Date.now())
+        };
+        try {
+            localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
+        } catch (e) {}
+    },
+
+    readSessionState() {
+        try {
+            const raw = localStorage.getItem(SESSION_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch (e) {
+            return null;
+        }
+    },
+
+    clearSessionState() {
+        try {
+            localStorage.removeItem(SESSION_KEY);
+        } catch (e) {}
+    },
+
+    recordUserActivity() {
+        if (!this.currentUser) return;
+        const now = Date.now();
+        if (now - this.lastActivityWrite < 2500) return;
+        this.lastActivityWrite = now;
+        this.saveSessionState(true);
+    },
+
+    bindActivityListeners() {
+        ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click'].forEach(evt => {
+            window.addEventListener(evt, () => this.recordUserActivity(), { passive: true });
+        });
+    },
+
+    startInactivityWatcher() {
+        if (this.inactivityTimer) clearInterval(this.inactivityTimer);
+        this.inactivityTimer = setInterval(() => {
+            if (!this.currentUser) return;
+            const state = this.readSessionState();
+            const lastAct = state?.lastActivity || this.lastActivityWrite || Date.now();
+            if ((Date.now() - lastAct) >= INACTIVITY_LIMIT_MS) {
+                this.logout('inactivity');
+            }
+        }, 5000);
+    },
+
+    async restoreSessionIfValid() {
+        const state = this.readSessionState();
+        if (!state || !state.user) return false;
+
+        const elapsed = Date.now() - (state.lastActivity || 0);
+        if (elapsed >= INACTIVITY_LIMIT_MS) {
+            this.clearSessionState();
+            this.enterGuestHome();
+            return true;
+        }
+
+        this.currentUser = state.user;
+        this.activeUserTab = state.activeUserTab || 'version';
+        this.lastActivityWrite = Date.now();
+        this.saveSessionState(true);
+        await this.sync(true);
+        return true;
+    },
+
+    showSessionNotice(msg) {
+        const box = document.getElementById('sessionNotice');
+        if (!box) return;
+        if (!msg) {
+            box.classList.add('hidden');
+            box.innerText = '';
+            return;
+        }
+        box.innerText = msg;
+        box.classList.remove('hidden');
+    },
+
+    logout(reason = 'manual') {
+        this.clearSessionState();
+        this.currentUser = null;
+        this.pendingDownloadAudioId = null;
+        this.currentPlayingAudio = null;
+        if (this.pingTimer) clearInterval(this.pingTimer);
+        if (this.usersRefreshTimer) clearInterval(this.usersRefreshTimer);
+        if (this.inactivityTimer) clearInterval(this.inactivityTimer);
+
+        const player = document.getElementById('mainAudioPlayer');
+        if (player) { player.pause(); player.src = ''; }
+        document.getElementById('nowPlayingBar')?.classList.add('hidden');
+
+        ['settingsView', 'adminView', 'authView', 'avatarCropperModal', 'imageLightbox', 'folderModal', 'audioModal'].forEach(id => {
+            document.getElementById(id)?.classList.add('hidden');
+        });
+        this.closeReg();
+        this.enterGuestHome();
+
+        if (reason === 'inactivity') {
+            alert("Tu sesión se cerró automáticamente por 10 minutos de inactividad.");
+        }
+    },
+
+    /* --- UTILIDADES DE IMAGEN Y EDITOR INTERACTIVO DE AVATAR --- */
+    photoUrl(foto, cacheBust = false) {
+        if (!foto) return '/uploads/default.png';
+        if (foto.startsWith('data:') || foto.startsWith('blob:') || foto.startsWith('http://') || foto.startsWith('https://')) {
+            return foto;
+        }
+        return `/uploads/${foto}${cacheBust ? '?t=' + Date.now() : ''}`;
+    },
+
+    compressImage(fileOrBlob, maxSize = 420, quality = 0.88) {
+        return new Promise((resolve) => {
+            if (!fileOrBlob) return resolve(null);
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    let { width, height } = img;
+                    if (width > maxSize || height > maxSize) {
+                        if (width > height) {
+                            height = Math.round((height * maxSize) / width);
+                            width = maxSize;
+                        } else {
+                            width = Math.round((width * maxSize) / height);
+                            height = maxSize;
+                        }
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+                    canvas.toBlob((blob) => {
+                        if (!blob) return resolve(fileOrBlob);
+                        resolve(new File([blob], 'image.jpg', { type: 'image/jpeg' }));
+                    }, 'image/jpeg', quality);
+                };
+                img.onerror = () => resolve(fileOrBlob);
+                img.src = e.target.result;
+            };
+            reader.onerror = () => resolve(fileOrBlob);
+            reader.readAsDataURL(fileOrBlob);
+        });
+    },
+
+    blobToDataUrl(blob) {
+        return new Promise((resolve) => {
+            if (!blob) return resolve('');
+            const reader = new FileReader();
+            reader.onload = (e) => resolve(e.target.result || '');
+            reader.onerror = () => resolve('');
+            reader.readAsDataURL(blob);
+        });
+    },
+
+    handleAvatarSelect(file, mode) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const dataUrl = e.target.result;
+            if (mode === 'reg') this.regRawDataUrl = dataUrl;
+            else this.editRawDataUrl = dataUrl;
+            this.openAvatarCropper(dataUrl, mode);
+        };
+        reader.readAsDataURL(file);
+    },
+
+    reopenCropper(mode) {
+        if (mode === 'reg') {
+            const src = this.regRawDataUrl || document.getElementById('regFotoPreview')?.src;
+            if (src) this.openAvatarCropper(src, 'reg');
+        } else {
+            const src = this.editRawDataUrl || document.getElementById('editFotoPreview')?.src;
+            if (src) this.openAvatarCropper(src, 'edit');
+        }
+    },
+
+    openAvatarCropper(srcUrl, mode) {
+        const modal = document.getElementById('avatarCropperModal');
+        const imgEl = document.getElementById('cropperImg');
+        if (!modal || !imgEl) return;
+
+        this.cropState.mode = mode;
+        this.cropState.srcUrl = srcUrl;
+        this.cropState.x = 0;
+        this.cropState.y = 0;
+
+        const loader = new Image();
+        loader.crossOrigin = 'anonymous';
+        loader.onload = () => {
+            this.cropState.imgObj = loader;
+            const stageSize = document.getElementById('cropperStage')?.clientWidth || 270;
+            const minSide = Math.min(loader.naturalWidth || 270, loader.naturalHeight || 270);
+            const initialZoom = stageSize / minSide;
+            this.cropState.zoom = Math.max(0.4, Math.min(3.5, initialZoom));
+
+            const slider = document.getElementById('cropZoomSlider');
+            if (slider) slider.value = this.cropState.zoom.toFixed(2);
+
+            imgEl.src = srcUrl;
+            this.updateCropperTransform();
+            modal.classList.remove('hidden');
+        };
+        loader.src = srcUrl;
+    },
+
+    closeAvatarCropper() {
+        document.getElementById('avatarCropperModal')?.classList.add('hidden');
+    },
+
+    resetCropTransform() {
+        const loader = this.cropState.imgObj;
+        const stageSize = document.getElementById('cropperStage')?.clientWidth || 270;
+        if (loader) {
+            const minSide = Math.min(loader.naturalWidth || stageSize, loader.naturalHeight || stageSize);
+            this.cropState.zoom = Math.max(0.4, Math.min(3.5, stageSize / minSide));
+        } else {
+            this.cropState.zoom = 1;
+        }
+        this.cropState.x = 0;
+        this.cropState.y = 0;
+        const slider = document.getElementById('cropZoomSlider');
+        if (slider) slider.value = this.cropState.zoom.toFixed(2);
+        this.updateCropperTransform();
+    },
+
+    setCropZoom(val) {
+        this.cropState.zoom = Math.max(0.4, Math.min(3.5, parseFloat(val) || 1));
+        this.updateCropperTransform();
+    },
+
+    stepCropZoom(delta) {
+        const next = Math.max(0.4, Math.min(3.5, this.cropState.zoom + delta));
+        this.cropState.zoom = next;
+        const slider = document.getElementById('cropZoomSlider');
+        if (slider) slider.value = next.toFixed(2);
+        this.updateCropperTransform();
+    },
+
+    updateCropperTransform() {
+        const imgEl = document.getElementById('cropperImg');
+        if (!imgEl) return;
+        const { x, y, zoom } = this.cropState;
+        imgEl.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${zoom})`;
+    },
+
+    bindCropperEvents() {
+        const stage = document.getElementById('cropperStage');
+        if (!stage) return;
+
+        stage.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            this.cropState.dragging = true;
+            this.cropState.startX = e.clientX - this.cropState.x;
+            this.cropState.startY = e.clientY - this.cropState.y;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!this.cropState.dragging) return;
+            this.cropState.x = e.clientX - this.cropState.startX;
+            this.cropState.y = e.clientY - this.cropState.startY;
+            this.updateCropperTransform();
+        });
+
+        window.addEventListener('mouseup', () => {
+            this.cropState.dragging = false;
+        });
+
+        stage.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.1 : -0.1;
+            this.stepCropZoom(delta);
+        }, { passive: false });
+
+        stage.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+                this.cropState.dragging = true;
+                this.cropState.startX = e.touches[0].clientX - this.cropState.x;
+                this.cropState.startY = e.touches[0].clientY - this.cropState.y;
+            } else if (e.touches.length === 2) {
+                this.cropState.dragging = false;
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                this.cropState.pinchStartDist = Math.hypot(dx, dy);
+                this.cropState.pinchStartZoom = this.cropState.zoom;
+            }
+        }, { passive: true });
+
+        stage.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            if (e.touches.length === 1 && this.cropState.dragging) {
+                this.cropState.x = e.touches[0].clientX - this.cropState.startX;
+                this.cropState.y = e.touches[0].clientY - this.cropState.startY;
+                this.updateCropperTransform();
+            } else if (e.touches.length === 2 && this.cropState.pinchStartDist > 0) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const dist = Math.hypot(dx, dy);
+                const scaleFactor = dist / this.cropState.pinchStartDist;
+                this.setCropZoom(this.cropState.pinchStartZoom * scaleFactor);
+                const slider = document.getElementById('cropZoomSlider');
+                if (slider) slider.value = this.cropState.zoom.toFixed(2);
+            }
+        }, { passive: false });
+
+        stage.addEventListener('touchend', () => {
+            this.cropState.dragging = false;
+            this.cropState.pinchStartDist = 0;
+        });
+    },
+
+    applyAvatarCrop() {
+        const img = this.cropState.imgObj;
+        const stage = document.getElementById('cropperStage');
+        if (!img || !stage) return;
+
+        const stageSize = stage.clientWidth || 270;
+        const outputSize = 360;
+        const ratio = outputSize / stageSize;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = outputSize;
+        canvas.height = outputSize;
+        const ctx = canvas.getContext('2d');
+
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, outputSize, outputSize);
+
+        ctx.save();
+        ctx.translate(outputSize / 2 + this.cropState.x * ratio, outputSize / 2 + this.cropState.y * ratio);
+        ctx.scale(this.cropState.zoom * ratio, this.cropState.zoom * ratio);
+        ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+        ctx.restore();
+
+        const croppedDataUrl = canvas.toDataURL('image/jpeg', 0.88);
+        canvas.toBlob((blob) => {
+            if (!blob) return;
+            const croppedFile = new File([blob], 'avatar_cropped.jpg', { type: 'image/jpeg' });
+            if (this.cropState.mode === 'reg') {
+                this.pendingRegAvatarFile = croppedFile;
+                const prev = document.getElementById('regFotoPreview');
+                if (prev) prev.src = croppedDataUrl;
+                document.getElementById('btnRecropReg')?.classList.remove('hidden');
+            } else {
+                this.pendingAvatarFile = croppedFile;
+                const prev = document.getElementById('editFotoPreview');
+                if (prev) prev.src = croppedDataUrl;
+            }
+            this.closeAvatarCropper();
+        }, 'image/jpeg', 0.88);
+    },
+
+    /* --- REGISTRO --- */
+    openReg() {
+        const regBox = document.getElementById('regBox');
+        if (!regBox) return;
+        this.showSessionNotice("");
+        this.pendingRegAvatarFile = null;
+        this.regRawDataUrl = null;
+        document.getElementById('loginBox')?.classList.add('hidden');
+        document.getElementById('welcomeBox')?.classList.add('hidden');
+        document.getElementById('btnRecropReg')?.classList.add('hidden');
+        ['regNombre', 'regUser', 'regCorreo', 'regPass', 'regCumple', 'regFoto'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+        const prev = document.getElementById('regFotoPreview');
+        if (prev) prev.src = '/uploads/default.png';
+        regBox.classList.remove('hidden');
+    },
+
+    closeReg() {
+        document.getElementById('regBox')?.classList.add('hidden');
+        document.getElementById('welcomeBox')?.classList.add('hidden');
+        document.getElementById('loginBox')?.classList.remove('hidden');
+    },
+
+    async finishReg() {
+        const nombre = document.getElementById('regNombre').value.trim();
+        const apodo = document.getElementById('regUser').value.trim().replace(/^@+/, '');
+        const correo = document.getElementById('regCorreo').value.trim().toLowerCase();
+        const password = document.getElementById('regPass').value;
+        const cumpleanos = document.getElementById('regCumple').value;
+
+        if (!nombre) return alert("Por favor escribe tu nombre completo.");
+        if (apodo.length < 3) return alert("El apodo debe tener al menos 3 caracteres.");
+        if (!correo || !correo.includes('@')) return alert("Por favor escribe un correo válido.");
+        if (!password) return alert("Por favor crea una contraseña.");
+
+        const btn = document.getElementById('btnFinishReg');
+        btn.disabled = true;
+        btn.innerText = "CREANDO...";
+
+        const data = {
+            nombre,
+            correo,
+            password,
+            user_unico: apodo,
+            cumpleanos,
+            fecha_nac: 'BETA 4.1'
+        };
+
+        try {
+            const res = await this.postJson('/api/register', data);
+            if (res.status === 'success') {
+                const fotoParaSubir = this.pendingRegAvatarFile || document.getElementById('regFoto').files[0];
+                if (fotoParaSubir) {
+                    try { await this.uploadPhoto(fotoParaSubir, data.correo, Boolean(this.pendingRegAvatarFile)); }
+                    catch (e) { console.warn("Error subiendo foto:", e); }
+                }
+                this.tempAuth = { email: data.correo, pass: data.password };
+                await this.login(true);
+            } else {
+                alert("Error en registro: " + (res.message || "Intenta de nuevo"));
+            }
+        } catch (e) {
+            alert("Error: " + (e.message || "Sin conexión con el servidor"));
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "CREAR CUENTA";
+        }
+    },
+
+    async uploadPhoto(file, correo = null, alreadyCropped = false) {
+        const optimizada = alreadyCropped ? file : await this.compressImage(file, 360, 0.88);
+        const formData = new FormData();
+        formData.append('foto', optimizada);
+        formData.append('correo', correo || this.currentUser.correo);
+        const res = await fetch('/api/upload_photo', { method: 'POST', body: formData }).then(r => r.json());
+        if (res.status === 'success' && this.currentUser) {
+            this.currentUser.foto = res.foto;
+            this.saveSessionState(true);
+            const path = this.photoUrl(res.foto, true);
+            document.getElementById('topIcon').src = path;
+            document.getElementById('setFoto').src = path;
+            const editPrev = document.getElementById('editFotoPreview');
+            if (editPrev) editPrev.src = path;
+        }
+        return res;
+    },
+
+    /* --- INICIO DE SESIÓN Y SINCRONIZACIÓN --- */
+    async login(isFromReg = false) {
+        const email = isFromReg ? this.tempAuth.email : document.getElementById('email').value.trim().toLowerCase();
+        const password = isFromReg ? this.tempAuth.pass : document.getElementById('pass').value;
+        const res = await fetch('/api/login', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ email, password })
+        }).then(r => r.json());
+
+        if (res.status === 'success') {
+            this.showSessionNotice("");
+            this.currentUser = {
+                nombre: res.nombre,
+                tipo: res.rango.toLowerCase(),
+                foto: res.foto,
+                correo: res.correo,
+                user_unico: res.user_unico || '',
+                cumpleanos: res.cumpleanos || ''
+            };
+            this.lastActivityWrite = Date.now();
+            this.saveSessionState(true);
+            await this.sync(false);
+
+            if (this.pendingDownloadAudioId) {
+                const pendingId = this.pendingDownloadAudioId;
+                this.pendingDownloadAudioId = null;
+                await this.downloadUserAudio(pendingId);
+            }
+        } else {
+            alert(res.message || "Error de acceso: correo o contraseña incorrectos.");
+        }
+    },
+
+    async sendPing(isInit = false) {
+        if (!this.currentUser) return;
+        try {
+            await fetch('/api/ping', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ correo: this.currentUser.correo, init: isInit })
+            });
+        } catch (e) {}
+    },
+
+    async startHeartbeat() {
+        if (this.pingTimer) clearInterval(this.pingTimer);
+        await this.sendPing(true);
+        this.pingTimer = setInterval(() => this.sendPing(false), 60000);
+    },
+
+    formatBirthday(dateStr) {
+        if (!dateStr) return 'Sin asignar';
+        const parts = dateStr.split('-');
+        if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+        return dateStr;
+    },
+
+    updateProfileUI() {
+        const guestBox = document.getElementById('guestAuthActions');
+        const loggedBox = document.getElementById('loggedUserActions');
+        const adminSwitchBtn = document.getElementById('btnSwitchAdminPanel');
+
+        if (!this.currentUser) {
+            document.getElementById('topIcon').src = '/uploads/default.png';
+            document.getElementById('setFoto').src = '/uploads/default.png';
+            document.getElementById('setNombre').innerText = 'Invitado';
+            document.getElementById('setApodo').innerText = 'Sin sesión iniciada';
+            document.getElementById('setCumple').innerText = 'Inicia sesión o regístrate para descargar y comentar';
+            document.getElementById('setUserRank').innerText = 'INVITADO';
+            guestBox?.classList.remove('hidden');
+            loggedBox?.classList.add('hidden');
+            adminSwitchBtn?.classList.add('hidden');
+            this.updateThemeButtonsUI();
+            return;
+        }
+
+        const path = this.photoUrl(this.currentUser.foto);
+        document.getElementById('topIcon').src = path;
+        document.getElementById('setFoto').src = path;
+        document.getElementById('setNombre').innerText = this.currentUser.nombre;
+        document.getElementById('setApodo').innerText = this.currentUser.user_unico ? `@${this.currentUser.user_unico}` : '@usuario';
+        document.getElementById('setCumple').innerText = `Cumpleaños: ${this.formatBirthday(this.currentUser.cumpleanos)}`;
+        document.getElementById('setUserRank').innerText = this.currentUser.tipo.toUpperCase();
+
+        guestBox?.classList.add('hidden');
+        loggedBox?.classList.remove('hidden');
+        adminSwitchBtn?.classList.toggle('hidden', !this.isAdmin());
+        this.updateThemeButtonsUI();
+    },
+
+    async sync(isRefreshRestore = false) {
+        document.getElementById('topIcon').classList.remove('hidden');
+        this.updateProfileUI();
+        document.getElementById('authView').classList.add('hidden');
+        this.startInactivityWatcher();
+        await this.startHeartbeat();
+        if (this.currentUser.tipo === 'admin') {
+            this.view('admin');
+            this.loadCode();
+        } else {
+            this.view('userPanel');
+            this.userTab(isRefreshRestore ? (this.activeUserTab || 'version') : (this.activeUserTab || 'version'));
+        }
+    },
+
+    view(v) {
+        if (v !== 'settings' && v !== 'back') {
+            ['authView', 'adminView', 'userPanelView'].forEach(id => document.getElementById(id).classList.add('hidden'));
+        }
+        if (v === 'settings') {
+            this.closeEditProfile();
+            this.updateProfileUI();
+            document.getElementById('settingsView').classList.remove('hidden');
+        } else if (v === 'admin') {
+            document.getElementById('adminView').classList.remove('hidden');
+            this.lastView = 'adminView';
+            this.saveSessionState(false);
+        } else if (v === 'userPanel') {
+            document.getElementById('userPanelView').classList.remove('hidden');
+            this.lastView = 'userPanelView';
+            this.saveSessionState(false);
+        } else if (v === 'back') {
+            this.closeEditProfile();
+            document.getElementById('settingsView').classList.add('hidden');
+            document.getElementById(this.lastView || 'userPanelView').classList.remove('hidden');
+        }
+    },
+
+    openEditProfile() {
+        if (!this.currentUser) {
+            this.openAuthFromIcon('login');
+            return;
+        }
+        this.pendingAvatarFile = null;
+        this.editRawDataUrl = this.photoUrl(this.currentUser.foto);
+        document.getElementById('editFotoInput').value = '';
+        document.getElementById('editFotoPreview').src = this.editRawDataUrl;
+        document.getElementById('editNombre').value = this.currentUser.nombre || '';
+        document.getElementById('editApodo').value = this.currentUser.user_unico || '';
+        document.getElementById('editCumple').value = this.currentUser.cumpleanos || '';
+
+        document.getElementById('settingsMainView').classList.add('hidden');
+        document.getElementById('settingsEditView').classList.remove('hidden');
+    },
+
+    closeEditProfile() {
+        this.pendingAvatarFile = null;
+        document.getElementById('settingsEditView').classList.add('hidden');
+        document.getElementById('settingsMainView').classList.remove('hidden');
+    },
+
+    async saveProfile() {
+        if (!this.currentUser) return;
+        const nombre = document.getElementById('editNombre').value.trim();
+        const apodo = document.getElementById('editApodo').value.trim().replace(/^@+/, '');
+        const cumpleanos = document.getElementById('editCumple').value;
+
+        if (!nombre) return alert("Por favor escribe tu nombre.");
+        if (apodo.length < 3) return alert("El apodo debe tener al menos 3 caracteres.");
+
+        const btn = document.getElementById('btnSaveProfile');
+        btn.disabled = true;
+        btn.innerText = "GUARDANDO...";
+
+        try {
+            const res = await this.postJson('/api/update_profile', {
+                correo: this.currentUser.correo,
+                nombre,
+                user_unico: apodo,
+                cumpleanos
+            });
+
+            if (res.status !== 'success') {
+                alert("Error: " + (res.message || "No se pudo actualizar el perfil"));
+                return;
+            }
+
+            this.currentUser.nombre = res.user.nombre;
+            this.currentUser.user_unico = res.user.user_unico;
+            this.currentUser.cumpleanos = res.user.cumpleanos || '';
+
+            if (this.pendingAvatarFile) {
+                const up = await this.uploadPhoto(this.pendingAvatarFile, this.currentUser.correo, true);
+                if (up.status !== 'success') {
+                    alert("Datos guardados, pero hubo un error con la foto: " + (up.message || ""));
+                }
+            }
+
+            this.saveSessionState(true);
+            this.updateProfileUI();
+            this.closeEditProfile();
+
+            if (this.currentUser.tipo === 'admin' && document.getElementById('fileSel')?.value === 'users') {
+                await this.loadUsers(true);
+            }
+
+            alert("Perfil actualizado correctamente");
+        } catch (e) {
+            alert("Error: " + (e.message || "Sin conexión con el servidor"));
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "GUARDAR CAMBIOS";
+        }
+    },
+
+    /* --- NAVEGACIÓN DEL PANEL DE USUARIO --- */
+    userTab(tab) {
+        const tabs = {
+            version: { btn: 'navVersion', sec: 'userSecVersion' },
+            about: { btn: 'navAbout', sec: 'userSecAbout' },
+            youtube: { btn: 'navYoutube', sec: 'userSecYoutube' },
+            notes: { btn: 'navNotes', sec: 'userSecNotes' },
+            images: { btn: 'navImages', sec: 'userSecImages' },
+            audio: { btn: 'navAudio', sec: 'userSecAudio' },
+            feedback: { btn: 'navFeedback', sec: 'userSecFeedback' }
+        };
+        if (!tabs[tab]) tab = 'version';
+        this.activeUserTab = tab;
+        this.saveSessionState(false);
+
+        Object.values(tabs).forEach(t => {
+            document.getElementById(t.btn)?.classList.remove('active');
+            document.getElementById(t.sec)?.classList.add('hidden');
+        });
+        document.getElementById(tabs[tab].btn)?.classList.add('active');
+        document.getElementById(tabs[tab].sec)?.classList.remove('hidden');
+
+        if (tab === 'about') {
+            this.mountWorkspace('sharedAboutWorkspace', 'userSecAbout');
+            this.loadAboutMe();
+        }
+        if (tab === 'youtube') {
+            this.loadYoutubeFeed(false);
+        }
+        if (tab === 'notes') this.renderNotes();
+        if (tab === 'images') this.loadUserImages();
+        if (tab === 'audio') {
+            this.mountWorkspace('sharedAudioWorkspace', 'userSecAudio');
+            this.loadAudioWorkspace();
+        }
+        if (tab === 'feedback') {
+            this.mountWorkspace('sharedFeedbackWorkspace', 'userSecFeedback');
+            this.loadFeedbackList();
+        }
+    },
+
+    /* --- SECCIÓN SOBRE MÍ --- */
+    async loadAboutMe() {
+        const contentEl = document.getElementById('aboutMeContent');
+        const adminBox = document.getElementById('aboutAdminEditorBox');
+        const textarea = document.getElementById('aboutAdminTextarea');
+        if (adminBox) adminBox.classList.toggle('hidden', !this.isAdmin());
+
+        try {
+            const res = await this.postJson('/api/about/get', { correo: this.currentUser?.correo || '' });
+            if (res.status === 'success') {
+                this.aboutMeText = res.content || '';
+                if (contentEl) contentEl.textContent = this.aboutMeText;
+                if (textarea) textarea.value = this.aboutMeText;
+            }
+        } catch (e) {
+            if (contentEl) contentEl.textContent = this.aboutMeText || '';
+        }
+    },
+
+    async saveAboutMe() {
+        if (!this.isAdmin()) return;
+        const textarea = document.getElementById('aboutAdminTextarea');
+        const btn = document.getElementById('btnSaveAbout');
+        const content = textarea ? textarea.value : '';
+
+        btn.disabled = true;
+        btn.innerText = "GUARDANDO...";
+        try {
+            const res = await this.postJson('/api/about/save', {
+                correo: this.currentUser.correo,
+                content
+            });
+            if (res.status === 'success') {
+                this.aboutMeText = content;
+                const contentEl = document.getElementById('aboutMeContent');
+                if (contentEl) contentEl.textContent = content;
+                alert("Sección 'Sobre Mí' actualizada.");
+            } else {
+                alert("Error: " + (res.message || "No se pudo guardar"));
+            }
+        } catch (e) {
+            alert("Error de conexión al guardar.");
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "GUARDAR SOBRE MÍ";
+        }
+    },
+
+    /* --- MI CANAL DE YOUTUBE (@korean-studio01) --- */
+    async loadYoutubeFeed(force = false) {
+        const container = document.getElementById('youtubeVideosContainer');
+        if (!container) return;
+        if (force) {
+            this.youtubeVideosCache = [];
+        }
+        if (!force && this.youtubeVideosCache.length > 0) {
+            this.renderYoutubeVideos();
+            return;
+        }
+        container.innerHTML = '<p class="images-empty-msg">Cargando últimos videos de @korean-studio01...</p>';
+
+        try {
+            const res = await this.postJson('/api/youtube_feed', { handle: YOUTUBE_CHANNEL_URL, force });
+            if (res.status === 'success' && Array.isArray(res.videos)) {
+                this.youtubeVideosCache = res.videos;
+                this.renderYoutubeVideos();
+            } else {
+                container.innerHTML = `<p class="images-empty-msg">${this.escapeHtml(res.message || 'No se pudieron obtener los videos automáticamente.')} <br><br><a href="${YOUTUBE_CHANNEL_URL}" target="_blank" rel="noopener noreferrer" style="color:#ff3b3b;">Ver canal directamente en YouTube</a></p>`;
+            }
+        } catch (e) {
+            container.innerHTML = `<p class="images-empty-msg">Sin conexión al feed de YouTube. <a href="${YOUTUBE_CHANNEL_URL}" target="_blank" rel="noopener noreferrer" style="color:#ff3b3b;">Abrir @korean-studio01</a></p>`;
+        }
+    },
+
+    renderYoutubeVideos() {
+        const container = document.getElementById('youtubeVideosContainer');
+        if (!container) return;
+        if (this.youtubeVideosCache.length === 0) {
+            container.innerHTML = '<p class="images-empty-msg">Aún no hay videos públicos recientes en @korean-studio01.</p>';
+            return;
+        }
+        container.innerHTML = `<div class="yt-videos-grid">${this.youtubeVideosCache.map(v => `
+            <a href="${this.escapeHtml(v.url)}" target="_blank" rel="noopener noreferrer" class="yt-video-card">
+                <div class="yt-thumb-wrap">
+                    <img src="${this.escapeHtml(v.thumbnail)}" alt="Miniatura" loading="lazy">
+                    <span class="yt-play-badge">▶ VER EN YOUTUBE</span>
+                </div>
+                <div class="yt-card-body">
+                    <div class="yt-card-title">${this.escapeHtml(v.title || 'Video sin título')}</div>
+                    <div class="yt-card-date">${this.escapeHtml(v.published || '')}</div>
+                </div>
+            </a>
+        `).join('')}</div>`;
+    },
+
+    /* --- COMENTARIOS Y SUGERENCIAS (USUARIOS PUBLICAN, ADMIN RESPONDE UNO POR UNO) --- */
+    async loadFeedbackList() {
+        const container = document.getElementById('feedbackListContainer');
+        if (container && this.feedbackCache.length === 0) {
+            container.innerHTML = '<p class="images-empty-msg">Cargando comentarios y sugerencias...</p>';
+        }
+        try {
+            const res = await this.postJson('/api/feedback/list', { correo: this.currentUser?.correo || '' });
+            if (res.status === 'success') {
+                this.feedbackCache = res.items || [];
+                this.renderFeedbackList();
+            } else if (container) {
+                container.innerHTML = `<p class="images-empty-msg" style="color:#ff8a8a;">Error: ${this.escapeHtml(res.message || 'No se pudieron cargar')}</p>`;
+            }
+        } catch (e) {
+            if (container) container.innerHTML = '<p class="images-empty-msg">Error de conexión al cargar comentarios.</p>';
+        }
+    },
+
+    async submitFeedback() {
+        if (!this.currentUser) {
+            this.openAuthFromIcon('login', 'Inicia sesión o regístrate para publicar un comentario o sugerencia.');
+            return;
+        }
+        const categoria = document.getElementById('feedbackCategory')?.value || 'Sugerencia';
+        const mensaje = (document.getElementById('feedbackMessageInput')?.value || '').trim();
+        if (!mensaje) return alert("Escribe un comentario o sugerencia antes de publicar.");
+
+        const btn = document.getElementById('btnSendFeedback');
+        btn.disabled = true;
+        btn.innerText = "PUBLICANDO...";
+
+        try {
+            const res = await this.postJson('/api/feedback/create', {
+                correo: this.currentUser.correo,
+                categoria,
+                mensaje
+            });
+            if (res.status === 'success') {
+                document.getElementById('feedbackMessageInput').value = '';
+                await this.loadFeedbackList();
+            } else {
+                alert("Error: " + (res.message || "No se pudo publicar"));
+            }
+        } catch (e) {
+            alert("Error de conexión al publicar.");
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "PUBLICAR COMENTARIO";
+        }
+    },
+
+    async replyFeedbackItem(id) {
+        if (!this.isAdmin()) return;
+        const input = document.getElementById(`adminReplyInput_${id}`);
+        const respuesta = (input?.value || '').trim();
+        if (!respuesta) return alert("Escribe una respuesta para este comentario.");
+
+        try {
+            const res = await this.postJson('/api/feedback/reply', {
+                id,
+                correo: this.currentUser.correo,
+                admin_respuesta: respuesta
+            });
+            if (res.status === 'success') {
+                await this.loadFeedbackList();
+            } else {
+                alert("Error: " + (res.message || "No se pudo responder"));
+            }
+        } catch (e) {
+            alert("Error de conexión al guardar respuesta.");
+        }
+    },
+
+    async deleteFeedbackItem(id) {
+        if (!this.currentUser) return;
+        if (!confirm("¿Eliminar este comentario?")) return;
+        try {
+            const res = await this.postJson('/api/feedback/delete', {
+                id,
+                correo: this.currentUser.correo
+            });
+            if (res.status === 'success') {
+                await this.loadFeedbackList();
+            } else {
+                alert("Error: " + (res.message || "No se pudo eliminar"));
+            }
+        } catch (e) {
+            alert("Error de conexión al eliminar.");
+        }
+    },
+
+    renderFeedbackList() {
+        const container = document.getElementById('feedbackListContainer');
+        if (!container) return;
+
+        if (this.feedbackCache.length === 0) {
+            container.innerHTML = '<p class="images-empty-msg">Aún no hay comentarios ni sugerencias. ¡Sé el primero en escribir!</p>';
+            return;
+        }
+
+        const adminMode = this.isAdmin();
+
+        container.innerHTML = this.feedbackCache.map(item => {
+            const isSug = String(item.categoria || '').toLowerCase() === 'sugerencia';
+            const pillClass = isSug ? 'pill-sugerencia' : 'pill-comentario';
+            const canDelete = adminMode || (this.currentUser && String(item.correo).toLowerCase() === String(this.currentUser.correo).toLowerCase());
+
+            const replyDisplay = item.admin_respuesta ? `
+                <div class="admin-reply-box">
+                    <div class="admin-reply-label">RESPUESTA DEL ADMINISTRADOR ${item.replied_at ? `• ${this.escapeHtml(item.replied_at)}` : ''}</div>
+                    <div class="admin-reply-text">${this.escapeHtml(item.admin_respuesta)}</div>
+                </div>
+            ` : '';
+
+            const adminReplyEditor = adminMode ? `
+                <div class="admin-reply-editor">
+                    <input type="text" id="adminReplyInput_${item.id}" class="admin-reply-input" placeholder="Responder individualmente a este comentario..." value="${this.escapeHtml(item.admin_respuesta || '')}">
+                    <button type="button" class="btn-aud btn-aud-play" onclick="app.replyFeedbackItem(${item.id})">${item.admin_respuesta ? 'ACTUALIZAR RESPUESTA' : 'RESPONDER'}</button>
+                </div>
+            ` : '';
+
+            const delBtn = canDelete
+                ? `<button type="button" class="btn-note-del" onclick="app.deleteFeedbackItem(${item.id})">ELIMINAR</button>`
+                : '';
+
+            return `
+                <div class="feedback-card">
+                    <div class="feedback-header">
+                        <div class="feedback-author">
+                            <img src="${this.photoUrl(item.foto)}" class="feedback-avatar">
+                            <div>
+                                <div class="feedback-author-name">${this.escapeHtml(item.nombre || 'Usuario')} <span style="color:var(--blue-light); font-family:monospace; font-size:0.8rem;">${item.user_unico ? '@' + this.escapeHtml(item.user_unico) : ''}</span></div>
+                                <div class="feedback-author-sub">${this.escapeHtml(item.created_at || '')}</div>
+                            </div>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <span class="feedback-type-pill ${pillClass}">${this.escapeHtml(item.categoria || 'Comentario').toUpperCase()}</span>
+                            ${delBtn}
+                        </div>
+                    </div>
+                    <div class="feedback-msg">${this.escapeHtml(item.mensaje)}</div>
+                    ${replyDisplay}
+                    ${adminReplyEditor}
+                </div>
+            `;
+        }).join('');
+    },
+
+    /* --- GESTOR DE AUDIO COMPARTIDO (TODOS REPRODUCEN; DESCARGA REQUIERE INICIAR SESIÓN) --- */
+    async loadAudioWorkspace() {
+        const topActions = document.getElementById('audioAdminTopActions');
+        if (topActions) topActions.classList.toggle('hidden', !this.isAdmin());
+
+        await Promise.all([this.loadAudioFolders(), this.loadUserAudios()]);
+        this.renderAudioFolders();
+        this.renderUserAudios();
+    },
+
+    async loadAudioFolders() {
+        try {
+            const res = await this.postJson('/api/audio_folders/list', { correo: this.currentUser?.correo || '' });
+            if (res.status === 'success') {
+                this.audioFoldersCache = res.folders || [];
+            }
+        } catch (e) {}
+    },
+
+    async loadUserAudios() {
+        const container = document.getElementById('audiosListContainer');
+        if (container && this.userAudiosCache.length === 0) {
+            container.innerHTML = '<p class="images-empty-msg">Cargando biblioteca de audio...</p>';
+        }
+        try {
+            const res = await this.postJson('/api/user_audios/list', { correo: this.currentUser?.correo || '' });
+            if (res.status === 'success') {
+                this.userAudiosCache = res.audios || [];
+            }
+        } catch (e) {}
+    },
+
+    renderAudioFolders() {
+        const bar = document.getElementById('audioFoldersBar');
+        if (!bar) return;
+
+        const adminMode = this.isAdmin();
+        const allActive = this.selectedFolderFilter === 'all' ? 'active' : '';
+        const noneActive = this.selectedFolderFilter === 'none' ? 'active' : '';
+
+        let html = `
+            <div class="folder-chip ${allActive}" style="border-color:${allActive ? '#b388ff' : 'var(--border-subtle)'};" onclick="app.selectAudioFolder('all')">
+                <span class="folder-dot" style="background:#b388ff;"></span>
+                <span>TODAS (${this.userAudiosCache.length})</span>
+            </div>
+            <div class="folder-chip ${noneActive}" style="border-color:${noneActive ? '#888' : 'var(--border-subtle)'};" onclick="app.selectAudioFolder('none')">
+                <span class="folder-dot" style="background:#666;"></span>
+                <span>SIN CARPETA</span>
+            </div>
+        `;
+
+        html += this.audioFoldersCache.map(f => {
+            const isSel = String(this.selectedFolderFilter) === String(f.id);
+            const color = this.escapeHtml(f.color || '#b388ff');
+            const count = this.userAudiosCache.filter(a => String(a.folder_id) === String(f.id)).length;
+            const editBtnHtml = adminMode
+                ? `<button type="button" class="folder-mini-edit" title="Editar carpeta" onclick="event.stopPropagation(); app.openFolderModal(${f.id})">✎</button>`
+                : '';
+            return `
+                <div class="folder-chip ${isSel ? 'active' : ''}" style="border-color:${color};" onclick="app.selectAudioFolder(${f.id})">
+                    <span class="folder-dot" style="background:${color}; box-shadow:0 0 6px ${color};"></span>
+                    <span>${this.escapeHtml(f.nombre)} (${count})</span>
+                    ${editBtnHtml}
+                </div>
+            `;
+        }).join('');
+
+        bar.innerHTML = html;
+    },
+
+    selectAudioFolder(filterVal) {
+        this.selectedFolderFilter = filterVal;
+        this.renderAudioFolders();
+        this.renderUserAudios();
+    },
+
+    openFolderModal(folderId = null) {
+        if (!this.isAdmin()) return;
+        const modal = document.getElementById('folderModal');
+        const titleEl = document.getElementById('folderModalTitle');
+        const idInput = document.getElementById('editFolderId');
+        const nameInput = document.getElementById('folderNameInput');
+        const delBtn = document.getElementById('btnDeleteFolder');
+
+        if (folderId) {
+            const folder = this.audioFoldersCache.find(f => String(f.id) === String(folderId));
+            if (!folder) return;
+            titleEl.innerText = "EDITAR CARPETA";
+            idInput.value = folder.id;
+            nameInput.value = folder.nombre;
+            this.pickFolderColor(folder.color || '#b388ff');
+            delBtn.classList.remove('hidden');
+        } else {
+            titleEl.innerText = "NUEVA CARPETA DE AUDIO";
+            idInput.value = '';
+            nameInput.value = '';
+            this.pickFolderColor('#b388ff');
+            delBtn.classList.add('hidden');
+        }
+        modal.classList.remove('hidden');
+    },
+
+    closeFolderModal() {
+        document.getElementById('folderModal')?.classList.add('hidden');
+    },
+
+    pickFolderColor(colorHex) {
+        this.selectedFolderColor = colorHex;
+        const customInput = document.getElementById('folderColorCustom');
+        if (customInput && /^#[0-9a-fA-F]{6}$/.test(colorHex)) {
+            customInput.value = colorHex;
+        }
+        document.querySelectorAll('#folderColorSwatches .color-swatch').forEach(btn => {
+            btn.classList.toggle('selected', btn.getAttribute('data-color')?.toLowerCase() === colorHex.toLowerCase());
+        });
+    },
+
+    async saveFolder() {
+        if (!this.isAdmin()) return alert("Solo el administrador puede gestionar carpetas.");
+        const folderId = document.getElementById('editFolderId').value;
+        const nombre = document.getElementById('folderNameInput').value.trim();
+        if (!nombre) return alert("Escribe un nombre para la carpeta.");
+
+        const endpoint = folderId ? '/api/audio_folders/update' : '/api/audio_folders/create';
+        try {
+            const res = await this.postJson(endpoint, {
+                id: folderId || undefined,
+                correo: this.currentUser.correo,
+                nombre,
+                color: this.selectedFolderColor
+            });
+
+            if (res.status === 'success') {
+                this.closeFolderModal();
+                await this.loadAudioWorkspace();
+            } else {
+                alert("Error: " + (res.message || "No se pudo guardar la carpeta"));
+            }
+        } catch (e) {
+            alert("Error: " + (e.message || "Sin conexión con el servidor"));
+        }
+    },
+
+    async deleteFolder() {
+        if (!this.isAdmin()) return alert("Solo el administrador puede eliminar carpetas.");
+        const folderId = document.getElementById('editFolderId').value;
+        if (!folderId) return;
+        if (!confirm("¿Eliminar esta carpeta? Los audios que tenía pasarán a 'Sin carpeta'.")) return;
+
+        try {
+            const res = await this.postJson('/api/audio_folders/delete', {
+                id: folderId,
+                correo: this.currentUser.correo
+            });
+
+            if (res.status === 'success') {
+                if (String(this.selectedFolderFilter) === String(folderId)) {
+                    this.selectedFolderFilter = 'all';
+                }
+                this.closeFolderModal();
+                await this.loadAudioWorkspace();
+            } else {
+                alert("Error: " + (res.message || "No se pudo eliminar"));
+            }
+        } catch (e) {
+            alert("Error: " + (e.message || "Sin conexión con el servidor"));
+        }
+    },
+
+    populateFolderSelect(selectedId = '') {
+        const sel = document.getElementById('audioFolderSelect');
+        if (!sel) return;
+        let opts = `<option value="">Sin carpeta</option>`;
+        opts += this.audioFoldersCache.map(f => {
+            const selAttr = String(f.id) === String(selectedId) ? 'selected' : '';
+            return `<option value="${f.id}" ${selAttr}>${this.escapeHtml(f.nombre)}</option>`;
+        }).join('');
+        sel.innerHTML = opts;
+    },
+
+    openAudioUploadModal() {
+        if (!this.isAdmin()) return;
+        document.getElementById('audioModalTitle').innerText = "SUBIR AUDIO (MÁX. 100 MB)";
+        document.getElementById('btnSaveAudioModal').innerText = "SUBIR Y GUARDAR";
+        document.getElementById('editAudioId').value = '';
+        document.getElementById('audioFileSelectGroup').classList.remove('hidden');
+        document.getElementById('audioFileInput').value = '';
+        document.getElementById('audioCoverInput').value = '';
+        this.currentAudioCoverData = '';
+        document.getElementById('audioCoverPreview').src = AUDIO_DEFAULT_ICON;
+
+        ['audioTagDisco', 'audioTagPista', 'audioTagTitulo', 'audioTagArtista', 'audioTagProductor', 'audioTagAlbum', 'audioTagGenero', 'audioTagAnio', 'audioTagComentarios'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+
+        const defaultFolder = (this.selectedFolderFilter !== 'all' && this.selectedFolderFilter !== 'none')
+            ? this.selectedFolderFilter : '';
+        this.populateFolderSelect(defaultFolder);
+        document.getElementById('audioModal').classList.remove('hidden');
+    },
+
+    openEditAudioModal(audioId) {
+        if (!this.isAdmin()) return;
+        const item = this.userAudiosCache.find(a => String(a.id) === String(audioId));
+        if (!item) return;
+
+        document.getElementById('audioModalTitle').innerText = "EDITAR ETIQUETAS Y PORTADA";
+        document.getElementById('btnSaveAudioModal').innerText = "GUARDAR CAMBIOS";
+        document.getElementById('editAudioId').value = item.id;
+        document.getElementById('audioFileSelectGroup').classList.add('hidden');
+        document.getElementById('audioCoverInput').value = '';
+
+        this.currentAudioCoverData = item.portada || '';
+        document.getElementById('audioCoverPreview').src = item.portada ? this.photoUrl(item.portada) : AUDIO_DEFAULT_ICON;
+
+        this.populateFolderSelect(item.folder_id || '');
+        document.getElementById('audioTagDisco').value = this.parseTrackNumberStr(item.num_disco);
+        document.getElementById('audioTagPista').value = this.parseTrackNumberStr(item.num_cancion);
+        document.getElementById('audioTagTitulo').value = item.titulo || '';
+        document.getElementById('audioTagArtista').value = item.artista || '';
+        document.getElementById('audioTagProductor').value = item.productor || '';
+        document.getElementById('audioTagAlbum').value = item.album || '';
+        document.getElementById('audioTagGenero').value = item.genero || '';
+        document.getElementById('audioTagAnio').value = item.anio || '';
+        document.getElementById('audioTagComentarios').value = item.comentarios || '';
+
+        document.getElementById('audioModal').classList.remove('hidden');
+    },
+
+    closeAudioModal() {
+        document.getElementById('audioModal')?.classList.add('hidden');
+    },
+
+    async handleAudioCoverSelect(file) {
+        if (!file) return;
+        const compressed = await this.compressImage(file, 360, 0.85);
+        const dataUrl = await this.blobToDataUrl(compressed);
+        if (dataUrl) {
+            this.currentAudioCoverData = dataUrl;
+            document.getElementById('audioCoverPreview').src = dataUrl;
+        }
+    },
+
+    clearAudioCover() {
+        this.currentAudioCoverData = '';
+        document.getElementById('audioCoverPreview').src = AUDIO_DEFAULT_ICON;
+        const inp = document.getElementById('audioCoverInput');
+        if (inp) inp.value = '';
+    },
+
+    parseTrackNumberStr(raw) {
+        if (raw === null || raw === undefined) return '';
+        const beforeSlash = String(raw).split('/')[0].trim();
+        const m = beforeSlash.match(/\d+/);
+        if (!m) return '';
+        const n = parseInt(m[0], 10);
+        return Number.isFinite(n) && n > 0 ? String(n) : '';
+    },
+
+    async handleAudioFilePicked(file) {
+        if (!file) return;
+        if (file.size > MAX_AUDIO_BYTES) {
+            const mb = (file.size / (1024 * 1024)).toFixed(1);
+            alert(`El archivo pesa ${mb} MB y supera el límite máximo permitido de 100 MB.`);
+            document.getElementById('audioFileInput').value = '';
+            return;
+        }
+
+        const baseTitle = file.name.replace(/\.[^/.]+$/, '');
+        if (!document.getElementById('audioTagTitulo').value.trim()) {
+            document.getElementById('audioTagTitulo').value = baseTitle;
+        }
+
+        try {
+            const meta = await this.extractEmbeddedAudioMetadata(file);
+            if (meta.disco) document.getElementById('audioTagDisco').value = meta.disco;
+            if (meta.pista) document.getElementById('audioTagPista').value = meta.pista;
+            if (meta.titulo) document.getElementById('audioTagTitulo').value = meta.titulo;
+            if (meta.artista) document.getElementById('audioTagArtista').value = meta.artista;
+            if (meta.productor) document.getElementById('audioTagProductor').value = meta.productor;
+            if (meta.album) document.getElementById('audioTagAlbum').value = meta.album;
+            if (meta.genero) document.getElementById('audioTagGenero').value = meta.genero;
+            if (meta.anio) document.getElementById('audioTagAnio').value = meta.anio;
+            if (meta.comentarios) document.getElementById('audioTagComentarios').value = meta.comentarios;
+            if (meta.coverBlob) {
+                const compressed = await this.compressImage(meta.coverBlob, 360, 0.85);
+                const dataUrl = await this.blobToDataUrl(compressed);
+                if (dataUrl) {
+                    this.currentAudioCoverData = dataUrl;
+                    document.getElementById('audioCoverPreview').src = dataUrl;
+                }
+            }
+        } catch (e) {
+            console.warn("Aviso leyendo etiquetas embebidas:", e);
+        }
+    },
+
+    async extractEmbeddedAudioMetadata(file) {
+        const meta = { disco: '', pista: '', titulo: '', artista: '', productor: '', album: '', genero: '', anio: '', comentarios: '', coverBlob: null };
+        const sliceSize = Math.min(file.size, 10 * 1024 * 1024);
+        const buf = await file.slice(0, sliceSize).arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        const view = new DataView(buf);
+
+        const decodeText = (enc, arr) => {
+            if (!arr || arr.length === 0) return '';
+            try {
+                if (enc === 1 || enc === 2) {
+                    const decoder = new TextDecoder(enc === 1 ? 'utf-16' : 'utf-16be');
+                    return decoder.decode(arr).replace(/\0/g, '').trim();
+                }
+                const decoder = new TextDecoder(enc === 3 ? 'utf-8' : 'iso-8859-1');
+                return decoder.decode(arr).replace(/\0/g, '').trim();
+            } catch (e) {
+                return '';
+            }
+        };
+
+        // 1. ID3v2 (MP3)
+        if (bytes.length > 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+            const verMajor = bytes[3];
+            const tagSize = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
+            const limit = Math.min(bytes.length, tagSize + 10);
+            let pos = 10;
+
+            while (pos + 10 <= limit) {
+                const frameId = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
+                if (!/^[A-Z0-9]{4}$/.test(frameId)) break;
+
+                let frameSize = 0;
+                if (verMajor === 4) {
+                    frameSize = ((bytes[pos + 4] & 0x7f) << 21) | ((bytes[pos + 5] & 0x7f) << 14) | ((bytes[pos + 6] & 0x7f) << 7) | (bytes[pos + 7] & 0x7f);
+                } else {
+                    frameSize = view.getUint32(pos + 4, false);
+                }
+                if (frameSize <= 0 || pos + 10 + frameSize > limit) break;
+
+                const dataStart = pos + 10;
+                const frameBytes = bytes.slice(dataStart, dataStart + frameSize);
+
+                if (frameId === 'TIT2') meta.titulo = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if (frameId === 'TPE1') meta.artista = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if ((frameId === 'TCOM' || frameId === 'TIPL' || frameId === 'IPLS') && !meta.productor) {
+                    meta.productor = decodeText(frameBytes[0], frameBytes.slice(1));
+                } else if (frameId === 'TXXX' && frameBytes.length > 2) {
+                    const enc = frameBytes[0];
+                    let sep = 1;
+                    if (enc === 1 || enc === 2) {
+                        while (sep + 1 < frameBytes.length && !(frameBytes[sep] === 0 && frameBytes[sep + 1] === 0)) sep += 2;
+                        const desc = decodeText(enc, frameBytes.slice(1, sep)).toUpperCase();
+                        const val = decodeText(enc, frameBytes.slice(sep + 2));
+                        if (desc === 'PRODUCER' || desc === 'PRODUCTOR') meta.productor = val;
+                        else if (desc === 'COMPOSER' && !meta.productor) meta.productor = val;
+                    } else {
+                        while (sep < frameBytes.length && frameBytes[sep] !== 0) sep++;
+                        const desc = decodeText(enc, frameBytes.slice(1, sep)).toUpperCase();
+                        const val = decodeText(enc, frameBytes.slice(sep + 1));
+                        if (desc === 'PRODUCER' || desc === 'PRODUCTOR') meta.productor = val;
+                        else if (desc === 'COMPOSER' && !meta.productor) meta.productor = val;
+                    }
+                } else if (frameId === 'TALB') meta.album = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if (frameId === 'TCON') meta.genero = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if (frameId === 'TRCK') meta.pista = this.parseTrackNumberStr(decodeText(frameBytes[0], frameBytes.slice(1)));
+                else if (frameId === 'TPOS') meta.disco = this.parseTrackNumberStr(decodeText(frameBytes[0], frameBytes.slice(1)));
+                else if (frameId === 'TYER' || frameId === 'TDRC') {
+                    const yr = decodeText(frameBytes[0], frameBytes.slice(1)).match(/\d{4}/);
+                    if (yr) meta.anio = yr[0];
+                } else if (frameId === 'COMM' && frameBytes.length > 4) {
+                    const enc = frameBytes[0];
+                    let i = 4;
+                    if (enc === 1 || enc === 2) {
+                        while (i + 1 < frameBytes.length && !(frameBytes[i] === 0 && frameBytes[i + 1] === 0)) i += 2;
+                        i += 2;
+                    } else {
+                        while (i < frameBytes.length && frameBytes[i] !== 0) i++;
+                        i += 1;
+                    }
+                    if (i < frameBytes.length) meta.comentarios = decodeText(enc, frameBytes.slice(i));
+                } else if (frameId === 'APIC' && !meta.coverBlob && frameBytes.length > 10) {
+                    const enc = frameBytes[0];
+                    let i = 1;
+                    let mime = '';
+                    while (i < frameBytes.length && frameBytes[i] !== 0) {
+                        mime += String.fromCharCode(frameBytes[i++]);
+                    }
+                    i += 2;
+                    if (enc === 1 || enc === 2) {
+                        while (i + 1 < frameBytes.length && !(frameBytes[i] === 0 && frameBytes[i + 1] === 0)) i += 2;
+                        i += 2;
+                    } else {
+                        while (i < frameBytes.length && frameBytes[i] !== 0) i++;
+                        i += 1;
+                    }
+                    if (i < frameBytes.length) {
+                        meta.coverBlob = new Blob([frameBytes.slice(i)], { type: mime || 'image/jpeg' });
+                    }
+                }
+                pos += 10 + frameSize;
+            }
+        }
+
+        // 2. FLAC (fLaC)
+        if (bytes.length > 8 && bytes[0] === 0x66 && bytes[1] === 0x4C && bytes[2] === 0x61 && bytes[3] === 0x43) {
+            let pos = 4;
+            const utf8 = new TextDecoder('utf-8');
+            while (pos + 4 <= bytes.length) {
+                const header = bytes[pos];
+                const isLast = (header & 0x80) !== 0;
+                const blockType = header & 0x7f;
+                const len = (bytes[pos + 1] << 16) | (bytes[pos + 2] << 8) | bytes[pos + 3];
+                pos += 4;
+                if (pos + len > bytes.length) break;
+
+                if (blockType === 4) {
+                    let p = pos;
+                    const vendorLen = view.getUint32(p, true);
+                    p += 4 + vendorLen;
+                    if (p + 4 <= pos + len) {
+                        const count = view.getUint32(p, true);
+                        p += 4;
+                        for (let c = 0; c < count && p + 4 <= pos + len; c++) {
+                            const cLen = view.getUint32(p, true);
+                            p += 4;
+                            if (p + cLen > pos + len) break;
+                            const entry = utf8.decode(bytes.slice(p, p + cLen));
+                            p += cLen;
+                            const eq = entry.indexOf('=');
+                            if (eq > 0) {
+                                const k = entry.slice(0, eq).trim().toUpperCase();
+                                const v = entry.slice(eq + 1).trim();
+                                if (k === 'TITLE') meta.titulo = v;
+                                else if (k === 'ARTIST') meta.artista = v;
+                                else if (k === 'PRODUCER' || k === 'PRODUCTOR') meta.productor = v;
+                                else if (k === 'COMPOSER' && !meta.productor) meta.productor = v;
+                                else if (k === 'ALBUM') meta.album = v;
+                                else if (k === 'GENRE') meta.genero = v;
+                                else if (k === 'TRACKNUMBER' || k === 'TRACK') meta.pista = this.parseTrackNumberStr(v);
+                                else if (k === 'DISCNUMBER' || k === 'DISC') meta.disco = this.parseTrackNumberStr(v);
+                                else if (k === 'DATE' || k === 'YEAR') {
+                                    const yr = v.match(/\d{4}/);
+                                    if (yr) meta.anio = yr[0];
+                                } else if (k === 'COMMENT' || k === 'DESCRIPTION') meta.comentarios = v;
+                            }
+                        }
+                    }
+                } else if (blockType === 6 && !meta.coverBlob) {
+                    let p = pos + 4;
+                    const mimeLen = view.getUint32(p, false);
+                    p += 4;
+                    const mime = utf8.decode(bytes.slice(p, p + mimeLen));
+                    p += mimeLen;
+                    const descLen = view.getUint32(p, false);
+                    p += 4 + descLen + 16;
+                    if (p + 4 <= pos + len) {
+                        const picLen = view.getUint32(p, false);
+                        p += 4;
+                        if (p + picLen <= pos + len) {
+                            meta.coverBlob = new Blob([bytes.slice(p, p + picLen)], { type: mime || 'image/jpeg' });
+                        }
+                    }
+                }
+                pos += len;
+                if (isLast) break;
+            }
+        }
+
+        return meta;
+    },
+
+    async saveAudioModal() {
+        if (!this.isAdmin()) return alert("Solo el administrador puede subir o editar audios.");
+        const audioId = document.getElementById('editAudioId').value;
+        const folderId = document.getElementById('audioFolderSelect').value;
+        const numDisco = this.parseTrackNumberStr(document.getElementById('audioTagDisco').value);
+        const numCancion = this.parseTrackNumberStr(document.getElementById('audioTagPista').value);
+        const titulo = document.getElementById('audioTagTitulo').value.trim();
+        const artista = document.getElementById('audioTagArtista').value.trim();
+        const productor = document.getElementById('audioTagProductor').value.trim();
+        const album = document.getElementById('audioTagAlbum').value.trim();
+        const genero = document.getElementById('audioTagGenero').value.trim();
+        const anio = document.getElementById('audioTagAnio').value.trim();
+        const comentarios = document.getElementById('audioTagComentarios').value.trim();
+
+        const btn = document.getElementById('btnSaveAudioModal');
+        btn.disabled = true;
+
+        try {
+            if (audioId) {
+                btn.innerText = "GUARDANDO...";
+                const res = await this.postJson('/api/user_audios/update', {
+                    id: audioId,
+                    correo: this.currentUser.correo,
+                    folder_id: folderId,
+                    num_disco: numDisco,
+                    num_cancion: numCancion,
+                    titulo,
+                    artista,
+                    productor,
+                    album,
+                    genero,
+                    anio,
+                    comentarios,
+                    portada: this.currentAudioCoverData
+                });
+
+                if (res.status === 'success') {
+                    this.closeAudioModal();
+                    await this.loadAudioWorkspace();
+                    if (this.currentPlayingAudio && String(this.currentPlayingAudio.id) === String(audioId)) {
+                        const updated = this.userAudiosCache.find(a => String(a.id) === String(audioId));
+                        if (updated) this.updateNowPlayingVisuals(updated);
+                    }
+                } else {
+                    alert("Error: " + (res.message || "No se pudo actualizar"));
+                }
+            } else {
+                const file = document.getElementById('audioFileInput').files[0];
+                if (!file) {
+                    alert("Selecciona un archivo de audio primero.");
+                    return;
+                }
+                if (file.size > MAX_AUDIO_BYTES) {
+                    const mb = (file.size / (1024 * 1024)).toFixed(1);
+                    alert(`El archivo pesa ${mb} MB y supera el límite máximo de 100 MB.`);
+                    return;
+                }
+
+                btn.innerText = "PREPARANDO SUBIDA...";
+                const prep = await this.postJson('/api/user_audios/prepare_upload', {
+                    correo: this.currentUser.correo,
+                    file_size: file.size,
+                    filename: file.name,
+                    mime_type: file.type || 'audio/mpeg'
+                });
+
+                if (prep.status !== 'success') {
+                    alert(prep.message || "No se pudo iniciar la subida");
+                    return;
+                }
+
+                if (prep.mode === 'cloudinary') {
+                    const fd = new FormData();
+                    Object.entries(prep.fields || {}).forEach(([k, v]) => fd.append(k, v));
+                    fd.append('file', file);
+
+                    const up = await this.uploadWithProgress(
+                        prep.upload_url,
+                        'POST',
+                        fd,
+                        {},
+                        (pct) => { btn.innerText = `SUBIENDO AUDIO (${pct}%)...`; }
+                    );
+                    const cldResp = JSON.parse(up.responseText);
+                    const audioUrl = cldResp.secure_url || cldResp.url;
+                    if (!audioUrl) throw new Error("Cloudinary no devolvió la URL del audio.");
+
+                    btn.innerText = "GUARDANDO ETIQUETAS...";
+                    const saveRes = await this.postJson('/api/user_audios/save_cloud', {
+                        correo: this.currentUser.correo,
+                        audio_url: audioUrl,
+                        folder_id: folderId,
+                        num_disco: numDisco,
+                        num_cancion: numCancion,
+                        titulo,
+                        artista,
+                        productor,
+                        album,
+                        genero,
+                        anio,
+                        comentarios,
+                        portada: this.currentAudioCoverData,
+                        filename: file.name,
+                        mime_type: file.type || 'audio/mpeg'
+                    });
+                    if (saveRes.status !== 'success') throw new Error(saveRes.message || "Error al guardar audio");
+                } else {
+                    const fd = new FormData();
+                    fd.append('audio', file);
+                    fd.append('correo', this.currentUser.correo);
+                    fd.append('folder_id', folderId);
+                    fd.append('num_disco', numDisco);
+                    fd.append('num_cancion', numCancion);
+                    fd.append('titulo', titulo);
+                    fd.append('artista', artista);
+                    fd.append('productor', productor);
+                    fd.append('album', album);
+                    fd.append('genero', genero);
+                    fd.append('anio', anio);
+                    fd.append('comentarios', comentarios);
+                    fd.append('portada', this.currentAudioCoverData);
+
+                    const up = await this.uploadWithProgress(
+                        '/api/user_audios/upload_direct',
+                        'POST',
+                        fd,
+                        {},
+                        (pct) => { btn.innerText = `SUBIENDO AUDIO (${pct}%)...`; }
+                    );
+                    const directRes = JSON.parse(up.responseText);
+                    if (directRes.status !== 'success') throw new Error(directRes.message || "Error al subir audio");
+                }
+
+                this.closeAudioModal();
+                await this.loadAudioWorkspace();
+            }
+        } catch (e) {
+            alert("Error al subir audio: " + (e.message || "Sin conexión con el servidor"));
+        } finally {
+            btn.disabled = false;
+            btn.innerText = audioId ? "GUARDAR CAMBIOS" : "SUBIR Y GUARDAR";
+        }
+    },
+
+    sortAudiosByDiscAndTrack(list) {
+        return [...list].sort((a, b) => {
+            const discA = parseInt(this.parseTrackNumberStr(a.num_disco), 10);
+            const discB = parseInt(this.parseTrackNumberStr(b.num_disco), 10);
+            const trackA = parseInt(this.parseTrackNumberStr(a.num_cancion), 10);
+            const trackB = parseInt(this.parseTrackNumberStr(b.num_cancion), 10);
+
+            const hasNumA = !isNaN(discA) || !isNaN(trackA);
+            const hasNumB = !isNaN(discB) || !isNaN(trackB);
+
+            if (hasNumA && !hasNumB) return -1;
+            if (!hasNumA && hasNumB) return 1;
+
+            if (hasNumA && hasNumB) {
+                const dA = isNaN(discA) ? 1 : discA;
+                const dB = isNaN(discB) ? 1 : discB;
+                if (dA !== dB) return dA - dB;
+
+                const tA = isNaN(trackA) ? 999999 : trackA;
+                const tB = isNaN(trackB) ? 999999 : trackB;
+                if (tA !== tB) return tA - tB;
+            }
+
+            return (parseInt(a.id, 10) || 0) - (parseInt(b.id, 10) || 0);
+        });
+    },
+
+    renderUserAudios() {
+        const container = document.getElementById('audiosListContainer');
+        const badge = document.getElementById('audioCountBadge');
+        if (!container) return;
+
+        const adminMode = this.isAdmin();
+
+        let list = this.userAudiosCache;
+        if (this.selectedFolderFilter === 'none') {
+            list = list.filter(a => !a.folder_id);
+        } else if (this.selectedFolderFilter !== 'all') {
+            list = list.filter(a => String(a.folder_id) === String(this.selectedFolderFilter));
+        }
+
+        list = this.sortAudiosByDiscAndTrack(list);
+
+        if (badge) badge.innerText = `${list.length} ${list.length === 1 ? 'pista' : 'pistas'}`;
+
+        if (list.length === 0) {
+            container.innerHTML = adminMode
+                ? '<p class="images-empty-msg">No hay audios en esta carpeta. Presiona "+ SUBIR AUDIO" para añadir uno (máx. 100 MB).</p>'
+                : '<p class="images-empty-msg">Aún no hay audios disponibles en esta carpeta.</p>';
+            return;
+        }
+
+        container.innerHTML = list.map(a => {
+            const folder = this.audioFoldersCache.find(f => String(f.id) === String(a.folder_id));
+            const borderColor = folder ? this.escapeHtml(folder.color || '#b388ff') : '#b388ff';
+            const folderBadge = folder
+                ? `<span class="audio-folder-pill" style="color:${borderColor}; border-color:${borderColor}; background:rgba(255,255,255,0.05);">${this.escapeHtml(folder.nombre)}</span>`
+                : '';
+
+            const discNum = parseInt(this.parseTrackNumberStr(a.num_disco), 10);
+            const trackNum = parseInt(this.parseTrackNumberStr(a.num_cancion), 10);
+            let leftIndexBadge = '';
+            if (!isNaN(discNum) || !isNaN(trackNum)) {
+                const discLabel = !isNaN(discNum) ? `DISCO ${discNum}` : 'PISTA';
+                const trackLabel = !isNaN(trackNum) ? `#${String(trackNum).padStart(2, '0')}` : '—';
+                leftIndexBadge = `
+                    <div class="audio-track-badge" style="border-color:${borderColor};">
+                        <span class="audio-disc-num">${discLabel}</span>
+                        <span class="audio-track-num" style="color:${borderColor};">${trackLabel}</span>
+                    </div>
+                `;
+            }
+
+            const coverHtml = a.portada
+                ? `<img src="${this.photoUrl(a.portada)}" class="audio-cover-img" alt="Portada">`
+                : `<div class="audio-cover-fallback" style="color:${borderColor};">♫</div>`;
+
+            const tagsParts = [
+                a.artista ? `Artista: ${this.escapeHtml(a.artista)}` : '',
+                a.productor ? `Productor: ${this.escapeHtml(a.productor)}` : '',
+                a.album ? `Álbum: ${this.escapeHtml(a.album)}` : '',
+                a.genero ? `Género: ${this.escapeHtml(a.genero)}` : '',
+                a.anio ? `Año: ${this.escapeHtml(a.anio)}` : ''
+            ].filter(Boolean);
+
+            const tagsLine = tagsParts.length > 0 ? tagsParts.join(' • ') : 'Sin etiquetas adicionales';
+            const commentLine = a.comentarios ? `<div class="audio-comment-line">${this.escapeHtml(a.comentarios)}</div>` : '';
+
+            const adminButtonsHtml = adminMode ? `
+                <button type="button" class="btn-aud btn-aud-edit" onclick="app.openEditAudioModal(${a.id})">ETIQUETAS</button>
+                <button type="button" class="btn-aud btn-aud-del" onclick="app.deleteUserAudio(${a.id})">ELIMINAR</button>
+            ` : '';
+
+            return `
+                <div class="audio-card" style="border-left-color:${borderColor};">
+                    ${leftIndexBadge}
+                    <div class="audio-cover-wrap" style="border-color:${borderColor};" onclick="app.playUserAudio(${a.id})" title="Reproducir">
+                        ${coverHtml}
+                    </div>
+                    <div class="audio-meta-col">
+                        <div class="audio-title-row">
+                            <span class="audio-title-text">${this.escapeHtml(a.titulo || 'Sin título')}</span>
+                            ${folderBadge}
+                        </div>
+                        <div class="audio-tags-line">${tagsLine}</div>
+                        ${commentLine}
+                    </div>
+                    <div class="audio-actions-col">
+                        <button type="button" class="btn-aud btn-aud-play" onclick="app.playUserAudio(${a.id})">▶ REPRODUCIR</button>
+                        <button type="button" class="btn-aud btn-aud-dl" onclick="app.downloadUserAudio(${a.id})">DESCARGAR</button>
+                        ${adminButtonsHtml}
+                    </div>
+                </div>
+            `;
+        }).join('');
+    },
+
+    updateNowPlayingVisuals(item) {
+        document.getElementById('npCover').src = item.portada ? this.photoUrl(item.portada) : AUDIO_DEFAULT_ICON;
+        document.getElementById('npTitle').innerText = item.titulo || 'Sin título';
+        const sub = [item.artista || 'Artista desconocido', item.album || ''].filter(Boolean).join(' • ');
+        document.getElementById('npSub').innerText = sub;
+    },
+
+    playUserAudio(audioId) {
+        const item = this.userAudiosCache.find(a => String(a.id) === String(audioId));
+        if (!item) return;
+
+        this.currentPlayingAudio = item;
+        const bar = document.getElementById('nowPlayingBar');
+        const player = document.getElementById('mainAudioPlayer');
+
+        this.updateNowPlayingVisuals(item);
+        bar.classList.remove('hidden');
+
+        player.src = this.photoUrl(item.audio_src);
+        player.play().catch(() => {});
+    },
+
+    downloadCurrentAudio() {
+        if (this.currentPlayingAudio) {
+            this.downloadUserAudio(this.currentPlayingAudio.id);
+        }
+    },
+
+    async downloadUserAudio(audioId) {
+        if (!this.currentUser) {
+            this.pendingDownloadAudioId = audioId;
+            this.openAuthFromIcon('login', 'Para descargar un archivo debes iniciar sesión o registrarte primero.');
+            return;
+        }
+
+        const item = this.userAudiosCache.find(a => String(a.id) === String(audioId));
+        if (!item) return;
+
+        const src = this.photoUrl(item.audio_src);
+        const extMatch = (item.filename || '').match(/\.[a-zA-Z0-9]+$/);
+        const ext = extMatch ? extMatch[0] : '.mp3';
+        const baseName = [item.artista, item.titulo].filter(Boolean).join(' - ') || 'audio';
+        const cleanFileName = `${baseName.replace(/[\\/:*?"<>|]/g, '_')}${ext}`;
+
+        try {
+            const resp = await fetch(src);
+            const blob = await resp.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = cleanFileName;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+        } catch (e) {
+            const a = document.createElement('a');
+            a.href = src;
+            a.download = cleanFileName;
+            a.target = '_blank';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        }
+    },
+
+    async deleteUserAudio(audioId) {
+        if (!this.isAdmin()) return alert("Solo el administrador puede eliminar audios.");
+        if (!confirm("¿Eliminar este audio permanentemente para todos los usuarios?")) return;
+        try {
+            const res = await this.postJson('/api/user_audios/delete', {
+                id: audioId,
+                correo: this.currentUser.correo
+            });
+
+            if (res.status === 'success') {
+                if (this.currentPlayingAudio && String(this.currentPlayingAudio.id) === String(audioId)) {
+                    const player = document.getElementById('mainAudioPlayer');
+                    if (player) { player.pause(); player.src = ''; }
+                    document.getElementById('nowPlayingBar')?.classList.add('hidden');
+                    this.currentPlayingAudio = null;
+                }
+                await this.loadAudioWorkspace();
+            } else {
+                alert("Error: " + (res.message || "No se pudo eliminar"));
+            }
+        } catch (e) {
+            alert("Error: " + (e.message || "Sin conexión con el servidor"));
+        }
+    },
+
+    /* --- IMÁGENES SUBIDAS --- */
+    async loadUserImages() {
+        const panel = document.getElementById('imagesGalleryPanel');
+        if (!panel) return;
+        if (!this.currentUser) {
+            panel.innerHTML = '<p class="images-empty-msg">Inicia sesión o regístrate desde el icono superior derecho para subir y ver tus imágenes.</p>';
+            return;
+        }
+        panel.innerHTML = '<p class="images-empty-msg">Cargando imágenes...</p>';
+
+        try {
+            const res = await this.postJson('/api/user_images/list', { correo: this.currentUser.correo });
+
+            if (res.status !== 'success') {
+                panel.innerHTML = `<p class="images-empty-msg" style="color:#ff6b6b;">Error: ${this.escapeHtml(res.message || 'No se pudieron cargar')}</p>`;
+                return;
+            }
+
+            const images = res.images || [];
+            if (images.length === 0) {
+                panel.innerHTML = '<p class="images-empty-msg">Sube una imagen para poder verlo</p>';
+                return;
+            }
+
+            panel.innerHTML = `<div class="images-grid">${images.map(img => {
+                const src = this.photoUrl(img.imagen);
+                const titulo = img.titulo ? this.escapeHtml(img.titulo) : 'Imagen subida';
+                return `
+                    <div class="image-card">
+                        <img src="${src}" class="image-card-thumb" onclick="app.openLightbox('${img.id}')">
+                        <div class="image-card-body">
+                            <div class="image-card-title">${titulo}</div>
+                            <div class="image-card-footer">
+                                <span>${this.escapeHtml(img.created_at || '')}</span>
+                                <button class="btn-note-del" onclick="app.deleteUserImage(${img.id})">ELIMINAR</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('')}</div>`;
+            this._userImagesCache = images;
+        } catch (e) {
+            panel.innerHTML = '<p class="images-empty-msg">Sube una imagen para poder verlo</p>';
+        }
+    },
+
+    async uploadGalleryImage(file) {
+        if (!this.currentUser) {
+            this.openAuthFromIcon('login', 'Inicia sesión o regístrate para subir imágenes a tu galería.');
+            return;
+        }
+        if (!file) return;
+        const btn = document.getElementById('btnUploadGalleryImg');
+        const inputFile = document.getElementById('galleryImageInput');
+        const inputTitle = document.getElementById('galleryImageTitle');
+
+        btn.disabled = true;
+        btn.innerText = "SUBIENDO...";
+
+        try {
+            const optimizada = await this.compressImage(file, 720, 0.85);
+            const formData = new FormData();
+            formData.append('foto', optimizada);
+            formData.append('correo', this.currentUser.correo);
+            formData.append('titulo', (inputTitle?.value || '').trim());
+
+            const res = await fetch('/api/user_images/upload', {
+                method: 'POST',
+                body: formData
+            }).then(r => r.json());
+
+            if (res.status === 'success') {
+                if (inputTitle) inputTitle.value = '';
+                if (inputFile) inputFile.value = '';
+                await this.loadUserImages();
+            } else {
+                alert("Error al subir imagen: " + (res.message || "Intenta de nuevo"));
+            }
+        } catch (e) {
+            alert("Sin conexión al subir la imagen.");
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "SUBIR IMAGEN";
+        }
+    },
+
+    async deleteUserImage(id) {
+        if (!this.currentUser) return;
+        if (!confirm("¿Eliminar esta imagen de tu galería?")) return;
+        try {
+            const res = await this.postJson('/api/user_images/delete', {
+                id,
+                correo: this.currentUser.correo
+            });
+
+            if (res.status === 'success') {
+                await this.loadUserImages();
+            } else {
+                alert("Error: " + (res.message || "No se pudo eliminar"));
+            }
+        } catch (e) {
+            alert("Error de conexión al eliminar imagen.");
+        }
+    },
+
+    openLightbox(id) {
+        const item = (this._userImagesCache || []).find(i => String(i.id) === String(id));
+        if (!item) return;
+        document.getElementById('lightboxImg').src = this.photoUrl(item.imagen);
+        document.getElementById('lightboxCaption').innerText = item.titulo || '';
+        document.getElementById('imageLightbox').classList.remove('hidden');
+    },
+
+    closeLightbox() {
+        document.getElementById('imageLightbox').classList.add('hidden');
+    },
+
+    /* --- NOTAS --- */
+    getNotesKey() {
+        return `logic_notes_${this.currentUser?.correo || 'guest'}`;
+    },
+
+    saveNote() {
+        const title = document.getElementById('noteTitle').value.trim();
+        const body = document.getElementById('noteBody').value.trim();
+        if (!title && !body) return alert("Escribe un título o contenido para la nota.");
+
+        const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]');
+        notes.unshift({
+            id: Date.now(),
+            title: title || 'Sin título',
+            body,
+            date: new Date().toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' })
+        });
+        localStorage.setItem(this.getNotesKey(), JSON.stringify(notes));
+        document.getElementById('noteTitle').value = '';
+        document.getElementById('noteBody').value = '';
+        this.renderNotes();
+    },
+
+    deleteNote(id) {
+        const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]').filter(n => n.id !== id);
+        localStorage.setItem(this.getNotesKey(), JSON.stringify(notes));
+        this.renderNotes();
+    },
+
+    escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    },
+
+    isUserOnline(u) {
+        if (this.currentUser && u.correo && u.correo.toLowerCase() === this.currentUser.correo.toLowerCase()) {
+            return true;
+        }
+        const seen = parseInt(u.last_seen, 10);
+        if (!seen) return false;
+        return (this.serverNow - seen) <= 600;
+    },
+
+    formatLastSeen(lastSeenStr) {
+        const seen = parseInt(lastSeenStr, 10);
+        if (!seen) return 'Nunca conectado';
+        const diff = Math.max(0, this.serverNow - seen);
+        if (diff < 60) return 'Hace unos segundos';
+        const mins = Math.floor(diff / 60);
+        if (mins < 60) return `Hace ${mins} min`;
+        const hours = Math.floor(mins / 60);
+        if (hours < 24) return `Hace ${hours} h ${mins % 60} min`;
+        const d = new Date(seen * 1000);
+        return d.toLocaleString('es-MX', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    },
+
+    renderNotes() {
+        const container = document.getElementById('notesList');
+        const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]');
+        if (notes.length === 0) {
+            container.innerHTML = '<p style="color:var(--muted-text); font-family:monospace; grid-column:1/-1; text-align:center; padding:15px;">Aún no tienes notas guardadas.</p>';
+            return;
+        }
+        container.innerHTML = notes.map(n => `
+            <div class="note-card">
+                <div>
+                    <h4>${this.escapeHtml(n.title)}</h4>
+                    <p style="margin-top:8px;">${this.escapeHtml(n.body)}</p>
+                </div>
+                <div class="note-footer">
+                    <span>${n.date}</span>
+                    <button class="btn-note-del" onclick="app.deleteNote(${n.id})">ELIMINAR</button>
+                </div>
+            </div>
+        `).join('');
+    },
+
+    /* --- PANEL DE ADMINISTRACIÓN --- */
+    async loadCode() {
+        const file = document.getElementById('fileSel').value;
+        const editorBox = document.getElementById('codeEditorContainer');
+        const usersBox = document.getElementById('usersListContainer');
+        const audioBox = document.getElementById('adminAudioContainer');
+        const aboutBox = document.getElementById('adminAboutContainer');
+        const feedbackBox = document.getElementById('adminFeedbackContainer');
+
+        editorBox.classList.add('hidden');
+        usersBox.classList.add('hidden');
+        audioBox.classList.add('hidden');
+        aboutBox?.classList.add('hidden');
+        feedbackBox?.classList.add('hidden');
+
+        if (file !== 'users' && this.usersRefreshTimer) {
+            clearInterval(this.usersRefreshTimer);
+            this.usersRefreshTimer = null;
+        }
+
+        if (file === 'users') {
+            usersBox.classList.remove('hidden');
+            await this.loadUsers();
+            if (this.usersRefreshTimer) clearInterval(this.usersRefreshTimer);
+            this.usersRefreshTimer = setInterval(() => {
+                if (document.getElementById('fileSel')?.value === 'users') {
+                    this.loadUsers(true);
+                }
+            }, 25000);
+            return;
+        }
+
+        if (file === 'audio') {
+            audioBox.classList.remove('hidden');
+            this.mountWorkspace('sharedAudioWorkspace', 'adminAudioContainer');
+            await this.loadAudioWorkspace();
+            return;
+        }
+
+        if (file === 'about') {
+            aboutBox.classList.remove('hidden');
+            this.mountWorkspace('sharedAboutWorkspace', 'adminAboutContainer');
+            const editorPanel = document.getElementById('aboutAdminEditorBox');
+            if (editorPanel) editorPanel.classList.remove('hidden');
+            await this.loadAboutMe();
+            return;
+        }
+
+        if (file === 'feedback') {
+            feedbackBox.classList.remove('hidden');
+            this.mountWorkspace('sharedFeedbackWorkspace', 'adminFeedbackContainer');
+            await this.loadFeedbackList();
+            return;
+        }
+
+        editorBox.classList.remove('hidden');
+        const res = await this.postJson('/api/admin/load_file', { file });
+        if (res.status === 'success') document.getElementById('editor').value = res.content;
+    },
+
+    async loadUsers(silent = false) {
+        const tbody = document.getElementById('usersTableBody');
+        if (!silent) {
+            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;">Cargando usuarios...</td></tr>';
+        }
+
+        const res = await this.postJson('/api/admin/users', { correo: this.currentUser?.correo || '' });
+
+        if (res.status === 'success') {
+            this.usersCache = res.users;
+            this.serverNow = res.server_now || Math.floor(Date.now() / 1000);
+
+            document.getElementById('statTotalUsers').innerText = res.users.length;
+            document.getElementById('statTotalAdmins').innerText = res.users.filter(u => u.rango.toLowerCase() === 'admin').length;
+            document.getElementById('statOnlineUsers').innerText = res.users.filter(u => this.isUserOnline(u)).length;
+
+            const badge = document.getElementById('dbModeBadge');
+            if (badge && res.db_mode) {
+                badge.innerText = `DB: ${res.db_mode}`;
+                badge.className = `db-badge ${res.db_mode.includes('TURSO') ? 'db-turso' : 'db-local'}`;
+            }
+
+            this.renderUsers();
+        } else if (!silent) {
+            tbody.innerHTML = `<tr><td colspan="9" style="color:red; text-align:center;">Error: ${res.message}</td></tr>`;
+        }
+    },
+
+    renderUsers() {
+        const tbody = document.getElementById('usersTableBody');
+        const query = (document.getElementById('userSearchInput')?.value || '').trim().toLowerCase();
+
+        const filtrados = this.usersCache.filter(u =>
+            (u.nombre || '').toLowerCase().includes(query) ||
+            (u.user_unico || '').toLowerCase().includes(query) ||
+            (u.correo || '').toLowerCase().includes(query)
+        );
+
+        if (filtrados.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:#888;">No se encontraron usuarios</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = filtrados.map(u => {
+            const isAdmin = u.rango.toLowerCase() === 'admin';
+            const isProtected = u.correo === 'avion18040@gmail.com' || (this.currentUser && u.correo === this.currentUser.correo);
+            const online = this.isUserOnline(u);
+            const activeMins = parseInt(u.active_minutes, 10) || 0;
+            const cumpleText = u.cumpleanos ? `<div style="font-size:0.75rem; color:var(--muted-text); margin-top:3px;">Cumple: ${this.escapeHtml(this.formatBirthday(u.cumpleanos))}</div>` : '';
+
+            const statusHtml = online
+                ? `<div class="status-box">
+                        <div class="status-line" style="color:#00b85c;"><span class="dot-online"></span> EN LÍNEA</div>
+                        <div class="status-sub">${activeMins > 0 ? activeMins + ' min activo' : 'Recién conectado'}</div>
+                   </div>`
+                : `<div class="status-box">
+                        <div class="status-line" style="color:var(--muted-text);"><span class="dot-offline"></span> DESCONECTADO</div>
+                        <div class="status-sub">Última vez: ${this.formatLastSeen(u.last_seen)}</div>
+                   </div>`;
+
+            const actionButtons = isProtected
+                ? `<span style="color:var(--muted-text); font-size:0.85rem;">CUENTA PROTEGIDA</span>`
+                : `<div class="actions-cell">
+                        <button class="btn-action ${isAdmin ? 'btn-demote' : 'btn-promote'}" onclick="app.changeRank(${u.id}, '${isAdmin ? 'User' : 'Admin'}')">
+                            ${isAdmin ? 'QUITAR ADMIN' : 'DAR ADMIN'}
+                        </button>
+                        <button class="btn-action btn-delete" onclick="app.deleteUser(${u.id})">
+                            ELIMINAR
+                        </button>
+                   </div>`;
+
+            return `
+                <tr>
+                    <td>#${u.id}</td>
+                    <td><img src="${this.photoUrl(u.foto)}" class="table-avatar"></td>
+                    <td>${this.escapeHtml(u.nombre)}</td>
+                    <td style="color:var(--blue-light);">@${this.escapeHtml(u.user_unico)}</td>
+                    <td>${this.escapeHtml(u.correo)}</td>
+                    <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
+                    <td>${statusHtml}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'BETA 4.1')}${cumpleText}</td>
+                    <td>${actionButtons}</td>
+                </tr>
+            `;
+        }).join('');
+    },
+
+    async changeRank(id, nuevoRango) {
+        const accion = nuevoRango === 'Admin' ? 'dar acceso de ADMINISTRADOR a' : 'quitar acceso de administrador a';
+        if (!confirm(`¿Seguro que deseas ${accion} este usuario?`)) return;
+
+        const res = await this.postJson('/api/admin/toggle_rank', { id, rango: nuevoRango });
+
+        if (res.status === 'success') {
+            await this.loadUsers();
+        } else {
+            alert("Error: " + (res.message || "No se pudo cambiar el rango"));
+        }
+    },
+
+    async deleteUser(id) {
+        const usuario = this.usersCache.find(u => u.id === id);
+        const nombre = usuario ? usuario.nombre : `#${id}`;
+        if (!confirm(`¿Eliminar permanentemente al usuario "${nombre}"? Esta acción no se puede deshacer.`)) return;
+
+        const res = await this.postJson('/api/admin/delete_user', { id });
+
+        if (res.status === 'success') {
+            await this.loadUsers();
+        } else {
+            alert("Error: " + (res.message || "No se pudo eliminar el usuario"));
+        }
+    },
+
+    async save() {
+        const file = document.getElementById('fileSel').value;
+        if (['users', 'audio', 'about', 'feedback'].includes(file)) return;
+        const content = document.getElementById('editor').value;
+        const res = await this.postJson('/api/admin/save_file', { file, content });
+        if (res.status === 'success') {
+            alert(res.message || "Kernel Actualizado");
+        } else {
+            alert("Error al guardar: " + (res.message || "No se pudo guardar"));
+        }
+    }
+};
+
+window.onload = () => app.init();
