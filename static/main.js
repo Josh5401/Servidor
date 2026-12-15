@@ -1,10 +1,8 @@
 const SESSION_KEY = 'logic_system_session_v2';
-const THEME_KEY = 'joshi_archive_theme_mode';
 const INACTIVITY_LIMIT_MS = 10 * 60 * 1000; // 10 minutos
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024; // 100 MB máximo por archivo completo
-const YOUTUBE_CHANNEL_URL = 'https://youtube.com/@korean-studio01?si=PN0PnOPpdT0P6LsA';
 
-// Icono SVG de audio por defecto
+// Icono SVG de audio por defecto (reemplaza la silueta de persona en el panel de subida y reproductor)
 const AUDIO_DEFAULT_ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">' +
     '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
@@ -19,11 +17,9 @@ const AUDIO_DEFAULT_ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
 
 const app = {
     currentUser: null,
-    lastView: 'userPanelView',
+    lastView: 'authView',
     activeUserTab: 'version',
-    themeMode: 'auto',
     tempAuth: null,
-    pendingDownloadAudioId: null,
     usersCache: [],
     serverNow: Math.floor(Date.now() / 1000),
     pingTimer: null,
@@ -55,13 +51,12 @@ const app = {
     // Estado del módulo de Audio y Carpetas
     audioFoldersCache: [],
     userAudiosCache: [],
-    selectedFolderFilter: 'all',
+    selectedFolderFilter: 'all', // 'all' | 'none' | folder_id
     selectedFolderColor: '#b388ff',
     currentAudioCoverData: '',
     currentPlayingAudio: null,
 
-    // Estado de Sobre Mí, YouTube y Comentarios
-    aboutMeText: '',
+    // Estado de YouTube y Comentarios
     youtubeVideosCache: [],
     feedbackCache: [],
 
@@ -77,54 +72,8 @@ const app = {
         }
     },
 
-    /* --- SISTEMA DE TEMA (NOCHE / BLANCO / ADAPTATIVO) --- */
-    initTheme() {
-        let saved = 'auto';
-        try {
-            saved = localStorage.getItem(THEME_KEY) || 'auto';
-        } catch (e) {}
-        this.setThemeMode(saved, false);
-
-        if (window.matchMedia) {
-            const mq = window.matchMedia('(prefers-color-scheme: light)');
-            const handler = () => {
-                if (this.themeMode === 'auto') this.applyEffectiveTheme('auto');
-            };
-            if (mq.addEventListener) mq.addEventListener('change', handler);
-            else if (mq.addListener) mq.addListener(handler);
-        }
-    },
-
-    setThemeMode(mode, persist = true) {
-        if (!['dark', 'light', 'auto'].includes(mode)) mode = 'auto';
-        this.themeMode = mode;
-        if (persist) {
-            try { localStorage.setItem(THEME_KEY, mode); } catch (e) {}
-        }
-        this.applyEffectiveTheme(mode);
-        this.updateThemeButtonsUI();
-    },
-
-    applyEffectiveTheme(mode) {
-        let isLight = false;
-        if (mode === 'light') {
-            isLight = true;
-        } else if (mode === 'auto') {
-            isLight = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
-        }
-        document.documentElement.classList.toggle('light-mode', isLight);
-        document.body.classList.toggle('light-mode', isLight);
-    },
-
-    updateThemeButtonsUI() {
-        document.getElementById('themeBtnDark')?.classList.toggle('active', this.themeMode === 'dark');
-        document.getElementById('themeBtnLight')?.classList.toggle('active', this.themeMode === 'light');
-        document.getElementById('themeBtnAuto')?.classList.toggle('active', this.themeMode === 'auto');
-    },
-
     async init() {
-        console.log("Joshi Archive Beta 4.1 Online");
-        this.initTheme();
+        console.log("Joshi Archive Beta 261412.2 Online");
         this.applyVersionColors();
         this.bindCropperEvents();
         this.bindActivityListeners();
@@ -132,66 +81,7 @@ const app = {
         if (coverPrev) coverPrev.src = AUDIO_DEFAULT_ICON;
         const npCov = document.getElementById('npCover');
         if (npCov) npCov.src = AUDIO_DEFAULT_ICON;
-
-        const restored = await this.restoreSessionIfValid();
-        if (!restored) {
-            this.enterGuestHome();
-        }
-    },
-
-    enterGuestHome(noticeMsg = '') {
-        this.currentUser = null;
-        this.updateProfileUI();
-        document.getElementById('topIcon')?.classList.remove('hidden');
-        document.getElementById('authView')?.classList.add('hidden');
-        document.getElementById('adminView')?.classList.add('hidden');
-        document.getElementById('settingsView')?.classList.add('hidden');
-        document.getElementById('userPanelView')?.classList.remove('hidden');
-        this.lastView = 'userPanelView';
-        this.userTab(this.activeUserTab || 'version');
-        if (noticeMsg) {
-            this.showSessionNotice(noticeMsg);
-        }
-    },
-
-    returnToPublicHome() {
-        document.getElementById('authView')?.classList.add('hidden');
-        this.closeReg();
-        document.getElementById('topIcon')?.classList.remove('hidden');
-        if (this.currentUser && this.currentUser.tipo === 'admin') {
-            this.view('admin');
-        } else {
-            this.view('userPanel');
-        }
-    },
-
-    openAuthFromIcon(mode = 'login', noticeMsg = '') {
-        document.getElementById('settingsView')?.classList.add('hidden');
-        document.getElementById('userPanelView')?.classList.add('hidden');
-        document.getElementById('adminView')?.classList.add('hidden');
-        document.getElementById('authView')?.classList.remove('hidden');
-
-        if (mode === 'register') {
-            this.openReg();
-        } else {
-            this.closeReg();
-        }
-        this.showSessionNotice(noticeMsg);
-    },
-
-    goToAdminPanel() {
-        if (!this.isAdmin()) return;
-        document.getElementById('settingsView')?.classList.add('hidden');
-        this.view('admin');
-        this.loadCode();
-    },
-
-    onSettingsAvatarClick() {
-        if (this.currentUser) {
-            this.openEditProfile();
-        } else {
-            this.openAuthFromIcon('login');
-        }
+        await this.restoreSessionIfValid();
     },
 
     async postJson(url, payload) {
@@ -323,13 +213,13 @@ const app = {
 
     async restoreSessionIfValid() {
         const state = this.readSessionState();
-        if (!state || !state.user) return false;
+        if (!state || !state.user) return;
 
         const elapsed = Date.now() - (state.lastActivity || 0);
         if (elapsed >= INACTIVITY_LIMIT_MS) {
             this.clearSessionState();
-            this.enterGuestHome();
-            return true;
+            this.showSessionNotice("La sesión anterior se cerró automáticamente por 10 minutos de inactividad.");
+            return;
         }
 
         this.currentUser = state.user;
@@ -337,7 +227,6 @@ const app = {
         this.lastActivityWrite = Date.now();
         this.saveSessionState(true);
         await this.sync(true);
-        return true;
     },
 
     showSessionNotice(msg) {
@@ -355,7 +244,9 @@ const app = {
     logout(reason = 'manual') {
         this.clearSessionState();
         this.currentUser = null;
-        this.pendingDownloadAudioId = null;
+        this.audioFoldersCache = [];
+        this.userAudiosCache = [];
+        this.feedbackCache = [];
         this.currentPlayingAudio = null;
         if (this.pingTimer) clearInterval(this.pingTimer);
         if (this.usersRefreshTimer) clearInterval(this.usersRefreshTimer);
@@ -365,14 +256,16 @@ const app = {
         if (player) { player.pause(); player.src = ''; }
         document.getElementById('nowPlayingBar')?.classList.add('hidden');
 
-        ['settingsView', 'adminView', 'authView', 'avatarCropperModal', 'imageLightbox', 'folderModal', 'audioModal'].forEach(id => {
+        ['settingsView', 'adminView', 'userPanelView', 'topIcon', 'avatarCropperModal', 'imageLightbox', 'folderModal', 'audioModal'].forEach(id => {
             document.getElementById(id)?.classList.add('hidden');
         });
+        document.getElementById('authView')?.classList.remove('hidden');
         this.closeReg();
-        this.enterGuestHome();
 
         if (reason === 'inactivity') {
-            alert("Tu sesión se cerró automáticamente por 10 minutos de inactividad.");
+            this.showSessionNotice("Tu sesión se cerró por 10 minutos de inactividad.");
+        } else {
+            this.showSessionNotice("");
         }
     },
 
@@ -674,7 +567,7 @@ const app = {
             password,
             user_unico: apodo,
             cumpleanos,
-            fecha_nac: 'BETA 4.1'
+            fecha_nac: 'BETA 261412.2'
         };
 
         try {
@@ -685,8 +578,10 @@ const app = {
                     try { await this.uploadPhoto(fotoParaSubir, data.correo, Boolean(this.pendingRegAvatarFile)); }
                     catch (e) { console.warn("Error subiendo foto:", e); }
                 }
+                document.getElementById('regBox').classList.add('hidden');
+                document.getElementById('welcomeBox').classList.remove('hidden');
+                document.getElementById('welcomeMsg').innerText = data.nombre;
                 this.tempAuth = { email: data.correo, pass: data.password };
-                await this.login(true);
             } else {
                 alert("Error en registro: " + (res.message || "Intenta de nuevo"));
             }
@@ -736,17 +631,12 @@ const app = {
                 user_unico: res.user_unico || '',
                 cumpleanos: res.cumpleanos || ''
             };
+            this.activeUserTab = 'version';
             this.lastActivityWrite = Date.now();
             this.saveSessionState(true);
             await this.sync(false);
-
-            if (this.pendingDownloadAudioId) {
-                const pendingId = this.pendingDownloadAudioId;
-                this.pendingDownloadAudioId = null;
-                await this.downloadUserAudio(pendingId);
-            }
         } else {
-            alert(res.message || "Error de acceso: correo o contraseña incorrectos.");
+            alert("Error de acceso");
         }
     },
 
@@ -775,24 +665,7 @@ const app = {
     },
 
     updateProfileUI() {
-        const guestBox = document.getElementById('guestAuthActions');
-        const loggedBox = document.getElementById('loggedUserActions');
-        const adminSwitchBtn = document.getElementById('btnSwitchAdminPanel');
-
-        if (!this.currentUser) {
-            document.getElementById('topIcon').src = '/uploads/default.png';
-            document.getElementById('setFoto').src = '/uploads/default.png';
-            document.getElementById('setNombre').innerText = 'Invitado';
-            document.getElementById('setApodo').innerText = 'Sin sesión iniciada';
-            document.getElementById('setCumple').innerText = 'Inicia sesión o regístrate para descargar y comentar';
-            document.getElementById('setUserRank').innerText = 'INVITADO';
-            guestBox?.classList.remove('hidden');
-            loggedBox?.classList.add('hidden');
-            adminSwitchBtn?.classList.add('hidden');
-            this.updateThemeButtonsUI();
-            return;
-        }
-
+        if (!this.currentUser) return;
         const path = this.photoUrl(this.currentUser.foto);
         document.getElementById('topIcon').src = path;
         document.getElementById('setFoto').src = path;
@@ -800,11 +673,6 @@ const app = {
         document.getElementById('setApodo').innerText = this.currentUser.user_unico ? `@${this.currentUser.user_unico}` : '@usuario';
         document.getElementById('setCumple').innerText = `Cumpleaños: ${this.formatBirthday(this.currentUser.cumpleanos)}`;
         document.getElementById('setUserRank').innerText = this.currentUser.tipo.toUpperCase();
-
-        guestBox?.classList.add('hidden');
-        loggedBox?.classList.remove('hidden');
-        adminSwitchBtn?.classList.toggle('hidden', !this.isAdmin());
-        this.updateThemeButtonsUI();
     },
 
     async sync(isRefreshRestore = false) {
@@ -818,7 +686,7 @@ const app = {
             this.loadCode();
         } else {
             this.view('userPanel');
-            this.userTab(isRefreshRestore ? (this.activeUserTab || 'version') : (this.activeUserTab || 'version'));
+            this.userTab(isRefreshRestore ? (this.activeUserTab || 'version') : 'version');
         }
     },
 
@@ -841,15 +709,12 @@ const app = {
         } else if (v === 'back') {
             this.closeEditProfile();
             document.getElementById('settingsView').classList.add('hidden');
-            document.getElementById(this.lastView || 'userPanelView').classList.remove('hidden');
+            document.getElementById(this.lastView).classList.remove('hidden');
         }
     },
 
     openEditProfile() {
-        if (!this.currentUser) {
-            this.openAuthFromIcon('login');
-            return;
-        }
+        if (!this.currentUser) return;
         this.pendingAvatarFile = null;
         this.editRawDataUrl = this.photoUrl(this.currentUser.foto);
         document.getElementById('editFotoInput').value = '';
@@ -944,13 +809,7 @@ const app = {
         document.getElementById(tabs[tab].btn)?.classList.add('active');
         document.getElementById(tabs[tab].sec)?.classList.remove('hidden');
 
-        if (tab === 'about') {
-            this.mountWorkspace('sharedAboutWorkspace', 'userSecAbout');
-            this.loadAboutMe();
-        }
-        if (tab === 'youtube') {
-            this.loadYoutubeFeed(false);
-        }
+        if (tab === 'youtube') this.loadYoutubeFeed(false);
         if (tab === 'notes') this.renderNotes();
         if (tab === 'images') this.loadUserImages();
         if (tab === 'audio') {
@@ -963,61 +822,10 @@ const app = {
         }
     },
 
-    /* --- SECCIÓN SOBRE MÍ --- */
-    async loadAboutMe() {
-        const contentEl = document.getElementById('aboutMeContent');
-        const adminBox = document.getElementById('aboutAdminEditorBox');
-        const textarea = document.getElementById('aboutAdminTextarea');
-        if (adminBox) adminBox.classList.toggle('hidden', !this.isAdmin());
-
-        try {
-            const res = await this.postJson('/api/about/get', { correo: this.currentUser?.correo || '' });
-            if (res.status === 'success') {
-                this.aboutMeText = res.content || '';
-                if (contentEl) contentEl.textContent = this.aboutMeText;
-                if (textarea) textarea.value = this.aboutMeText;
-            }
-        } catch (e) {
-            if (contentEl) contentEl.textContent = this.aboutMeText || '';
-        }
-    },
-
-    async saveAboutMe() {
-        if (!this.isAdmin()) return;
-        const textarea = document.getElementById('aboutAdminTextarea');
-        const btn = document.getElementById('btnSaveAbout');
-        const content = textarea ? textarea.value : '';
-
-        btn.disabled = true;
-        btn.innerText = "GUARDANDO...";
-        try {
-            const res = await this.postJson('/api/about/save', {
-                correo: this.currentUser.correo,
-                content
-            });
-            if (res.status === 'success') {
-                this.aboutMeText = content;
-                const contentEl = document.getElementById('aboutMeContent');
-                if (contentEl) contentEl.textContent = content;
-                alert("Sección 'Sobre Mí' actualizada.");
-            } else {
-                alert("Error: " + (res.message || "No se pudo guardar"));
-            }
-        } catch (e) {
-            alert("Error de conexión al guardar.");
-        } finally {
-            btn.disabled = false;
-            btn.innerText = "GUARDAR SOBRE MÍ";
-        }
-    },
-
     /* --- MI CANAL DE YOUTUBE (@korean-studio01) --- */
     async loadYoutubeFeed(force = false) {
         const container = document.getElementById('youtubeVideosContainer');
         if (!container) return;
-        if (force) {
-            this.youtubeVideosCache = [];
-        }
         if (!force && this.youtubeVideosCache.length > 0) {
             this.renderYoutubeVideos();
             return;
@@ -1025,15 +833,15 @@ const app = {
         container.innerHTML = '<p class="images-empty-msg">Cargando últimos videos de @korean-studio01...</p>';
 
         try {
-            const res = await this.postJson('/api/youtube_feed', { handle: YOUTUBE_CHANNEL_URL, force });
+            const res = await this.postJson('/api/youtube_feed', { handle: '@korean-studio01' });
             if (res.status === 'success' && Array.isArray(res.videos)) {
                 this.youtubeVideosCache = res.videos;
                 this.renderYoutubeVideos();
             } else {
-                container.innerHTML = `<p class="images-empty-msg">${this.escapeHtml(res.message || 'No se pudieron obtener los videos automáticamente.')} <br><br><a href="${YOUTUBE_CHANNEL_URL}" target="_blank" rel="noopener noreferrer" style="color:#ff3b3b;">Ver canal directamente en YouTube</a></p>`;
+                container.innerHTML = `<p class="images-empty-msg">No se pudieron obtener los videos automáticamente. <a href="https://www.youtube.com/@korean-studio01" target="_blank" style="color:#ff3b3b;">Ver canal en YouTube</a></p>`;
             }
         } catch (e) {
-            container.innerHTML = `<p class="images-empty-msg">Sin conexión al feed de YouTube. <a href="${YOUTUBE_CHANNEL_URL}" target="_blank" rel="noopener noreferrer" style="color:#ff3b3b;">Abrir @korean-studio01</a></p>`;
+            container.innerHTML = `<p class="images-empty-msg">Sin conexión al feed de YouTube. <a href="https://www.youtube.com/@korean-studio01" target="_blank" style="color:#ff3b3b;">Abrir @korean-studio01</a></p>`;
         }
     },
 
@@ -1069,19 +877,12 @@ const app = {
             if (res.status === 'success') {
                 this.feedbackCache = res.items || [];
                 this.renderFeedbackList();
-            } else if (container) {
-                container.innerHTML = `<p class="images-empty-msg" style="color:#ff8a8a;">Error: ${this.escapeHtml(res.message || 'No se pudieron cargar')}</p>`;
             }
-        } catch (e) {
-            if (container) container.innerHTML = '<p class="images-empty-msg">Error de conexión al cargar comentarios.</p>';
-        }
+        } catch (e) {}
     },
 
     async submitFeedback() {
-        if (!this.currentUser) {
-            this.openAuthFromIcon('login', 'Inicia sesión o regístrate para publicar un comentario o sugerencia.');
-            return;
-        }
+        if (!this.currentUser) return;
         const categoria = document.getElementById('feedbackCategory')?.value || 'Sugerencia';
         const mensaje = (document.getElementById('feedbackMessageInput')?.value || '').trim();
         if (!mensaje) return alert("Escribe un comentario o sugerencia antes de publicar.");
@@ -1133,7 +934,6 @@ const app = {
     },
 
     async deleteFeedbackItem(id) {
-        if (!this.currentUser) return;
         if (!confirm("¿Eliminar este comentario?")) return;
         try {
             const res = await this.postJson('/api/feedback/delete', {
@@ -1207,8 +1007,9 @@ const app = {
         }).join('');
     },
 
-    /* --- GESTOR DE AUDIO COMPARTIDO (TODOS REPRODUCEN; DESCARGA REQUIERE INICIAR SESIÓN) --- */
+    /* --- GESTOR DE AUDIO COMPARTIDO (ADMIN GESTIONA, TODOS REPRODUCEN Y DESCARGAN) --- */
     async loadAudioWorkspace() {
+        if (!this.currentUser) return;
         const topActions = document.getElementById('audioAdminTopActions');
         if (topActions) topActions.classList.toggle('hidden', !this.isAdmin());
 
@@ -1219,7 +1020,7 @@ const app = {
 
     async loadAudioFolders() {
         try {
-            const res = await this.postJson('/api/audio_folders/list', { correo: this.currentUser?.correo || '' });
+            const res = await this.postJson('/api/audio_folders/list', { correo: this.currentUser.correo });
             if (res.status === 'success') {
                 this.audioFoldersCache = res.folders || [];
             }
@@ -1232,7 +1033,7 @@ const app = {
             container.innerHTML = '<p class="images-empty-msg">Cargando biblioteca de audio...</p>';
         }
         try {
-            const res = await this.postJson('/api/user_audios/list', { correo: this.currentUser?.correo || '' });
+            const res = await this.postJson('/api/user_audios/list', { correo: this.currentUser.correo });
             if (res.status === 'success') {
                 this.userAudiosCache = res.audios || [];
             }
@@ -1248,11 +1049,11 @@ const app = {
         const noneActive = this.selectedFolderFilter === 'none' ? 'active' : '';
 
         let html = `
-            <div class="folder-chip ${allActive}" style="border-color:${allActive ? '#b388ff' : 'var(--border-subtle)'};" onclick="app.selectAudioFolder('all')">
+            <div class="folder-chip ${allActive}" style="border-color:${allActive ? '#b388ff' : '#333'};" onclick="app.selectAudioFolder('all')">
                 <span class="folder-dot" style="background:#b388ff;"></span>
                 <span>TODAS (${this.userAudiosCache.length})</span>
             </div>
-            <div class="folder-chip ${noneActive}" style="border-color:${noneActive ? '#888' : 'var(--border-subtle)'};" onclick="app.selectAudioFolder('none')">
+            <div class="folder-chip ${noneActive}" style="border-color:${noneActive ? '#888' : '#333'};" onclick="app.selectAudioFolder('none')">
                 <span class="folder-dot" style="background:#666;"></span>
                 <span>SIN CARPETA</span>
             </div>
@@ -1424,8 +1225,8 @@ const app = {
         document.getElementById('audioCoverPreview').src = item.portada ? this.photoUrl(item.portada) : AUDIO_DEFAULT_ICON;
 
         this.populateFolderSelect(item.folder_id || '');
-        document.getElementById('audioTagDisco').value = this.parseTrackNumberStr(item.num_disco);
-        document.getElementById('audioTagPista').value = this.parseTrackNumberStr(item.num_cancion);
+        document.getElementById('audioTagDisco').value = item.num_disco || '';
+        document.getElementById('audioTagPista').value = item.num_cancion || '';
         document.getElementById('audioTagTitulo').value = item.titulo || '';
         document.getElementById('audioTagArtista').value = item.artista || '';
         document.getElementById('audioTagProductor').value = item.productor || '';
@@ -1456,15 +1257,6 @@ const app = {
         document.getElementById('audioCoverPreview').src = AUDIO_DEFAULT_ICON;
         const inp = document.getElementById('audioCoverInput');
         if (inp) inp.value = '';
-    },
-
-    parseTrackNumberStr(raw) {
-        if (raw === null || raw === undefined) return '';
-        const beforeSlash = String(raw).split('/')[0].trim();
-        const m = beforeSlash.match(/\d+/);
-        if (!m) return '';
-        const n = parseInt(m[0], 10);
-        return Number.isFinite(n) && n > 0 ? String(n) : '';
     },
 
     async handleAudioFilePicked(file) {
@@ -1505,26 +1297,17 @@ const app = {
         }
     },
 
+    parseTrackNumberStr(raw) {
+        const m = String(raw || '').match(/\d+/);
+        return m ? String(parseInt(m[0], 10)) : '';
+    },
+
     async extractEmbeddedAudioMetadata(file) {
         const meta = { disco: '', pista: '', titulo: '', artista: '', productor: '', album: '', genero: '', anio: '', comentarios: '', coverBlob: null };
-        const sliceSize = Math.min(file.size, 10 * 1024 * 1024);
+        const sliceSize = Math.min(file.size, 2.5 * 1024 * 1024);
         const buf = await file.slice(0, sliceSize).arrayBuffer();
         const bytes = new Uint8Array(buf);
         const view = new DataView(buf);
-
-        const decodeText = (enc, arr) => {
-            if (!arr || arr.length === 0) return '';
-            try {
-                if (enc === 1 || enc === 2) {
-                    const decoder = new TextDecoder(enc === 1 ? 'utf-16' : 'utf-16be');
-                    return decoder.decode(arr).replace(/\0/g, '').trim();
-                }
-                const decoder = new TextDecoder(enc === 3 ? 'utf-8' : 'iso-8859-1');
-                return decoder.decode(arr).replace(/\0/g, '').trim();
-            } catch (e) {
-                return '';
-            }
-        };
 
         // 1. ID3v2 (MP3)
         if (bytes.length > 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
@@ -1532,6 +1315,20 @@ const app = {
             const tagSize = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
             const limit = Math.min(bytes.length, tagSize + 10);
             let pos = 10;
+
+            const decodeText = (enc, arr) => {
+                if (!arr || arr.length === 0) return '';
+                try {
+                    if (enc === 1 || enc === 2) {
+                        const decoder = new TextDecoder(enc === 1 ? 'utf-16' : 'utf-16be');
+                        return decoder.decode(arr).replace(/\0/g, '').trim();
+                    }
+                    const decoder = new TextDecoder(enc === 3 ? 'utf-8' : 'iso-8859-1');
+                    return decoder.decode(arr).replace(/\0/g, '').trim();
+                } catch (e) {
+                    return '';
+                }
+            };
 
             while (pos + 10 <= limit) {
                 const frameId = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
@@ -1550,43 +1347,14 @@ const app = {
 
                 if (frameId === 'TIT2') meta.titulo = decodeText(frameBytes[0], frameBytes.slice(1));
                 else if (frameId === 'TPE1') meta.artista = decodeText(frameBytes[0], frameBytes.slice(1));
-                else if ((frameId === 'TCOM' || frameId === 'TIPL' || frameId === 'IPLS') && !meta.productor) {
-                    meta.productor = decodeText(frameBytes[0], frameBytes.slice(1));
-                } else if (frameId === 'TXXX' && frameBytes.length > 2) {
-                    const enc = frameBytes[0];
-                    let sep = 1;
-                    if (enc === 1 || enc === 2) {
-                        while (sep + 1 < frameBytes.length && !(frameBytes[sep] === 0 && frameBytes[sep + 1] === 0)) sep += 2;
-                        const desc = decodeText(enc, frameBytes.slice(1, sep)).toUpperCase();
-                        const val = decodeText(enc, frameBytes.slice(sep + 2));
-                        if (desc === 'PRODUCER' || desc === 'PRODUCTOR') meta.productor = val;
-                        else if (desc === 'COMPOSER' && !meta.productor) meta.productor = val;
-                    } else {
-                        while (sep < frameBytes.length && frameBytes[sep] !== 0) sep++;
-                        const desc = decodeText(enc, frameBytes.slice(1, sep)).toUpperCase();
-                        const val = decodeText(enc, frameBytes.slice(sep + 1));
-                        if (desc === 'PRODUCER' || desc === 'PRODUCTOR') meta.productor = val;
-                        else if (desc === 'COMPOSER' && !meta.productor) meta.productor = val;
-                    }
-                } else if (frameId === 'TALB') meta.album = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if (frameId === 'TPE2' && !meta.productor) meta.productor = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if (frameId === 'TCOM' || frameId === 'TIPL' || frameId === 'IPLS') meta.productor = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if (frameId === 'TALB') meta.album = decodeText(frameBytes[0], frameBytes.slice(1));
                 else if (frameId === 'TCON') meta.genero = decodeText(frameBytes[0], frameBytes.slice(1));
                 else if (frameId === 'TRCK') meta.pista = this.parseTrackNumberStr(decodeText(frameBytes[0], frameBytes.slice(1)));
                 else if (frameId === 'TPOS') meta.disco = this.parseTrackNumberStr(decodeText(frameBytes[0], frameBytes.slice(1)));
-                else if (frameId === 'TYER' || frameId === 'TDRC') {
-                    const yr = decodeText(frameBytes[0], frameBytes.slice(1)).match(/\d{4}/);
-                    if (yr) meta.anio = yr[0];
-                } else if (frameId === 'COMM' && frameBytes.length > 4) {
-                    const enc = frameBytes[0];
-                    let i = 4;
-                    if (enc === 1 || enc === 2) {
-                        while (i + 1 < frameBytes.length && !(frameBytes[i] === 0 && frameBytes[i + 1] === 0)) i += 2;
-                        i += 2;
-                    } else {
-                        while (i < frameBytes.length && frameBytes[i] !== 0) i++;
-                        i += 1;
-                    }
-                    if (i < frameBytes.length) meta.comentarios = decodeText(enc, frameBytes.slice(i));
-                } else if (frameId === 'APIC' && !meta.coverBlob && frameBytes.length > 10) {
+                else if (frameId === 'TYER' || frameId === 'TDRC') meta.anio = decodeText(frameBytes[0], frameBytes.slice(1)).slice(0, 4);
+                else if (frameId === 'APIC' && !meta.coverBlob && frameBytes.length > 10) {
                     const enc = frameBytes[0];
                     let i = 1;
                     let mime = '';
@@ -1636,20 +1404,17 @@ const app = {
                             p += cLen;
                             const eq = entry.indexOf('=');
                             if (eq > 0) {
-                                const k = entry.slice(0, eq).trim().toUpperCase();
+                                const k = entry.slice(0, eq).toUpperCase();
                                 const v = entry.slice(eq + 1).trim();
                                 if (k === 'TITLE') meta.titulo = v;
                                 else if (k === 'ARTIST') meta.artista = v;
-                                else if (k === 'PRODUCER' || k === 'PRODUCTOR') meta.productor = v;
-                                else if (k === 'COMPOSER' && !meta.productor) meta.productor = v;
+                                else if (k === 'PRODUCER' || k === 'COMPOSER') meta.productor = v;
                                 else if (k === 'ALBUM') meta.album = v;
                                 else if (k === 'GENRE') meta.genero = v;
-                                else if (k === 'TRACKNUMBER' || k === 'TRACK') meta.pista = this.parseTrackNumberStr(v);
-                                else if (k === 'DISCNUMBER' || k === 'DISC') meta.disco = this.parseTrackNumberStr(v);
-                                else if (k === 'DATE' || k === 'YEAR') {
-                                    const yr = v.match(/\d{4}/);
-                                    if (yr) meta.anio = yr[0];
-                                } else if (k === 'COMMENT' || k === 'DESCRIPTION') meta.comentarios = v;
+                                else if (k === 'TRACKNUMBER') meta.pista = this.parseTrackNumberStr(v);
+                                else if (k === 'DISCNUMBER') meta.disco = this.parseTrackNumberStr(v);
+                                else if (k === 'DATE' || k === 'YEAR') meta.anio = v.slice(0, 4);
+                                else if (k === 'COMMENT') meta.comentarios = v;
                             }
                         }
                     }
@@ -1681,8 +1446,8 @@ const app = {
         if (!this.isAdmin()) return alert("Solo el administrador puede subir o editar audios.");
         const audioId = document.getElementById('editAudioId').value;
         const folderId = document.getElementById('audioFolderSelect').value;
-        const numDisco = this.parseTrackNumberStr(document.getElementById('audioTagDisco').value);
-        const numCancion = this.parseTrackNumberStr(document.getElementById('audioTagPista').value);
+        const numDisco = document.getElementById('audioTagDisco').value.trim();
+        const numCancion = document.getElementById('audioTagPista').value.trim();
         const titulo = document.getElementById('audioTagTitulo').value.trim();
         const artista = document.getElementById('audioTagArtista').value.trim();
         const productor = document.getElementById('audioTagProductor').value.trim();
@@ -1783,6 +1548,34 @@ const app = {
                         mime_type: file.type || 'audio/mpeg'
                     });
                     if (saveRes.status !== 'success') throw new Error(saveRes.message || "Error al guardar audio");
+                } else if (prep.mode === 's3_put') {
+                    await this.uploadWithProgress(
+                        prep.upload_url,
+                        'PUT',
+                        file,
+                        { 'Content-Type': prep.content_type || file.type || 'audio/mpeg' },
+                        (pct) => { btn.innerText = `SUBIENDO AUDIO (${pct}%)...`; }
+                    );
+
+                    btn.innerText = "GUARDANDO ETIQUETAS...";
+                    const saveRes = await this.postJson('/api/user_audios/save_cloud', {
+                        correo: this.currentUser.correo,
+                        audio_url: prep.public_url,
+                        folder_id: folderId,
+                        num_disco: numDisco,
+                        num_cancion: numCancion,
+                        titulo,
+                        artista,
+                        productor,
+                        album,
+                        genero,
+                        anio,
+                        comentarios,
+                        portada: this.currentAudioCoverData,
+                        filename: file.name,
+                        mime_type: file.type || 'audio/mpeg'
+                    });
+                    if (saveRes.status !== 'success') throw new Error(saveRes.message || "Error al guardar audio");
                 } else {
                     const fd = new FormData();
                     fd.append('audio', file);
@@ -1823,10 +1616,10 @@ const app = {
 
     sortAudiosByDiscAndTrack(list) {
         return [...list].sort((a, b) => {
-            const discA = parseInt(this.parseTrackNumberStr(a.num_disco), 10);
-            const discB = parseInt(this.parseTrackNumberStr(b.num_disco), 10);
-            const trackA = parseInt(this.parseTrackNumberStr(a.num_cancion), 10);
-            const trackB = parseInt(this.parseTrackNumberStr(b.num_cancion), 10);
+            const discA = parseInt(a.num_disco, 10);
+            const discB = parseInt(b.num_disco, 10);
+            const trackA = parseInt(a.num_cancion, 10);
+            const trackB = parseInt(b.num_cancion, 10);
 
             const hasNumA = !isNaN(discA) || !isNaN(trackA);
             const hasNumB = !isNaN(discB) || !isNaN(trackB);
@@ -1880,8 +1673,8 @@ const app = {
                 ? `<span class="audio-folder-pill" style="color:${borderColor}; border-color:${borderColor}; background:rgba(255,255,255,0.05);">${this.escapeHtml(folder.nombre)}</span>`
                 : '';
 
-            const discNum = parseInt(this.parseTrackNumberStr(a.num_disco), 10);
-            const trackNum = parseInt(this.parseTrackNumberStr(a.num_cancion), 10);
+            const discNum = parseInt(a.num_disco, 10);
+            const trackNum = parseInt(a.num_cancion, 10);
             let leftIndexBadge = '';
             if (!isNaN(discNum) || !isNaN(trackNum)) {
                 const discLabel = !isNaN(discNum) ? `DISCO ${discNum}` : 'PISTA';
@@ -1967,12 +1760,6 @@ const app = {
     },
 
     async downloadUserAudio(audioId) {
-        if (!this.currentUser) {
-            this.pendingDownloadAudioId = audioId;
-            this.openAuthFromIcon('login', 'Para descargar un archivo debes iniciar sesión o registrarte primero.');
-            return;
-        }
-
         const item = this.userAudiosCache.find(a => String(a.id) === String(audioId));
         if (!item) return;
 
@@ -2032,11 +1819,7 @@ const app = {
     /* --- IMÁGENES SUBIDAS --- */
     async loadUserImages() {
         const panel = document.getElementById('imagesGalleryPanel');
-        if (!panel) return;
-        if (!this.currentUser) {
-            panel.innerHTML = '<p class="images-empty-msg">Inicia sesión o regístrate desde el icono superior derecho para subir y ver tus imágenes.</p>';
-            return;
-        }
+        if (!panel || !this.currentUser) return;
         panel.innerHTML = '<p class="images-empty-msg">Cargando imágenes...</p>';
 
         try {
@@ -2076,11 +1859,7 @@ const app = {
     },
 
     async uploadGalleryImage(file) {
-        if (!this.currentUser) {
-            this.openAuthFromIcon('login', 'Inicia sesión o regístrate para subir imágenes a tu galería.');
-            return;
-        }
-        if (!file) return;
+        if (!file || !this.currentUser) return;
         const btn = document.getElementById('btnUploadGalleryImg');
         const inputFile = document.getElementById('galleryImageInput');
         const inputTitle = document.getElementById('galleryImageTitle');
@@ -2116,7 +1895,6 @@ const app = {
     },
 
     async deleteUserImage(id) {
-        if (!this.currentUser) return;
         if (!confirm("¿Eliminar esta imagen de tu galería?")) return;
         try {
             const res = await this.postJson('/api/user_images/delete', {
@@ -2209,7 +1987,7 @@ const app = {
         const container = document.getElementById('notesList');
         const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]');
         if (notes.length === 0) {
-            container.innerHTML = '<p style="color:var(--muted-text); font-family:monospace; grid-column:1/-1; text-align:center; padding:15px;">Aún no tienes notas guardadas.</p>';
+            container.innerHTML = '<p style="color:#777; font-family:monospace; grid-column:1/-1; text-align:center; padding:15px;">Aún no tienes notas guardadas.</p>';
             return;
         }
         container.innerHTML = notes.map(n => `
@@ -2232,13 +2010,11 @@ const app = {
         const editorBox = document.getElementById('codeEditorContainer');
         const usersBox = document.getElementById('usersListContainer');
         const audioBox = document.getElementById('adminAudioContainer');
-        const aboutBox = document.getElementById('adminAboutContainer');
         const feedbackBox = document.getElementById('adminFeedbackContainer');
 
         editorBox.classList.add('hidden');
         usersBox.classList.add('hidden');
         audioBox.classList.add('hidden');
-        aboutBox?.classList.add('hidden');
         feedbackBox?.classList.add('hidden');
 
         if (file !== 'users' && this.usersRefreshTimer) {
@@ -2262,15 +2038,6 @@ const app = {
             audioBox.classList.remove('hidden');
             this.mountWorkspace('sharedAudioWorkspace', 'adminAudioContainer');
             await this.loadAudioWorkspace();
-            return;
-        }
-
-        if (file === 'about') {
-            aboutBox.classList.remove('hidden');
-            this.mountWorkspace('sharedAboutWorkspace', 'adminAboutContainer');
-            const editorPanel = document.getElementById('aboutAdminEditorBox');
-            if (editorPanel) editorPanel.classList.remove('hidden');
-            await this.loadAboutMe();
             return;
         }
 
@@ -2334,20 +2101,20 @@ const app = {
             const isProtected = u.correo === 'avion18040@gmail.com' || (this.currentUser && u.correo === this.currentUser.correo);
             const online = this.isUserOnline(u);
             const activeMins = parseInt(u.active_minutes, 10) || 0;
-            const cumpleText = u.cumpleanos ? `<div style="font-size:0.75rem; color:var(--muted-text); margin-top:3px;">Cumple: ${this.escapeHtml(this.formatBirthday(u.cumpleanos))}</div>` : '';
+            const cumpleText = u.cumpleanos ? `<div style="font-size:0.75rem; color:#888; margin-top:3px;">Cumple: ${this.escapeHtml(this.formatBirthday(u.cumpleanos))}</div>` : '';
 
             const statusHtml = online
                 ? `<div class="status-box">
-                        <div class="status-line" style="color:#00b85c;"><span class="dot-online"></span> EN LÍNEA</div>
+                        <div class="status-line" style="color:#00e676;"><span class="dot-online"></span> EN LÍNEA</div>
                         <div class="status-sub">${activeMins > 0 ? activeMins + ' min activo' : 'Recién conectado'}</div>
                    </div>`
                 : `<div class="status-box">
-                        <div class="status-line" style="color:var(--muted-text);"><span class="dot-offline"></span> DESCONECTADO</div>
+                        <div class="status-line" style="color:#888;"><span class="dot-offline"></span> DESCONECTADO</div>
                         <div class="status-sub">Última vez: ${this.formatLastSeen(u.last_seen)}</div>
                    </div>`;
 
             const actionButtons = isProtected
-                ? `<span style="color:var(--muted-text); font-size:0.85rem;">CUENTA PROTEGIDA</span>`
+                ? `<span style="color:#666; font-size:0.85rem;">CUENTA PROTEGIDA</span>`
                 : `<div class="actions-cell">
                         <button class="btn-action ${isAdmin ? 'btn-demote' : 'btn-promote'}" onclick="app.changeRank(${u.id}, '${isAdmin ? 'User' : 'Admin'}')">
                             ${isAdmin ? 'QUITAR ADMIN' : 'DAR ADMIN'}
@@ -2366,7 +2133,7 @@ const app = {
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${statusHtml}</td>
-                    <td>${this.escapeHtml(u.fecha_nac || 'BETA 4.1')}${cumpleText}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'BETA 261412.2')}${cumpleText}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
@@ -2402,7 +2169,7 @@ const app = {
 
     async save() {
         const file = document.getElementById('fileSel').value;
-        if (['users', 'audio', 'about', 'feedback'].includes(file)) return;
+        if (file === 'users' || file === 'audio' || file === 'feedback') return;
         const content = document.getElementById('editor').value;
         const res = await this.postJson('/api/admin/save_file', { file, content });
         if (res.status === 'success') {
