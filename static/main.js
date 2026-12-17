@@ -82,7 +82,7 @@ const app = {
     },
 
     async init() {
-        console.log("Joshi Archive DEV B4A Online (Modo Invitado activo)");
+        console.log("Joshi Archive DEV B4B Online (Modo Invitado activo)");
         this.initTheme();
         this.initSidebarControls();
         this.applyVersionColors();
@@ -785,7 +785,7 @@ const app = {
             password,
             user_unico: apodo,
             cumpleanos,
-            fecha_nac: 'DEV B4A'
+            fecha_nac: 'DEV B4B'
         };
 
         try {
@@ -2492,7 +2492,7 @@ const app = {
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${statusHtml}</td>
-                    <td>${this.escapeHtml(u.fecha_nac || 'DEV B4A')}${cumpleText}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'DEV B4B')}${cumpleText}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
