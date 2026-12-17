@@ -94,7 +94,7 @@ class TursoHTTPCursor:
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "JoshiArchive/4.0-dev-b4a"
+                "User-Agent": "JoshiArchive/4.0-dev-b4b"
             },
             method="POST"
         )
@@ -456,7 +456,7 @@ def init_db():
             hash_pass = generate_password_hash('123095', method='pbkdf2:sha256')
             cur.execute('''
                 INSERT INTO usuarios (nombre, correo, password, rango, user_unico, fecha_nac)
-                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'DEV B4A')
+                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'DEV B4B')
             ''', (mi_correo, hash_pass))
 
     try:
@@ -530,7 +530,7 @@ def register():
             nombre,
             correo,
             hash_pass,
-            data.get('fecha_nac', 'DEV B4A'),
+            data.get('fecha_nac', 'DEV B4B'),
             apodo,
             cumpleanos,
             now_str,
