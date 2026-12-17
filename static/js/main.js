@@ -77,6 +77,9 @@ const app = {
     youtubeVideosCache: [],
     feedbackCache: [],
 
+    // Estado de cambio de contraseña
+    verifiedOldPassword: '',
+
     isAdmin() {
         return String(this.currentUser?.tipo || '').toLowerCase() === 'admin';
     },
@@ -94,12 +97,13 @@ const app = {
     },
 
     async init() {
-        console.log("Joshi Archive OFICIAL 4 Online (Modo Invitado activo)");
+        console.log("Joshi Archive OFICIAL 4.1 Online (Modo Invitado activo)");
         this.initTheme();
         this.initSidebarControls();
         this.applyVersionColors();
         this.bindCropperEvents();
         this.bindActivityListeners();
+        this.bindCustomAudioPlayer();
 
         const coverPrev = document.getElementById('audioCoverPreview');
         if (coverPrev) coverPrev.src = AUDIO_DEFAULT_ICON;
@@ -371,7 +375,10 @@ const app = {
     getVersionTier(text) {
         const str = String(text || '').toLowerCase();
         if (str.includes('dev')) return 'ver-dev';
-        if (str.includes('oficial') || str.includes('official')) return 'ver-official';
+        if (str.includes('oficial') || str.includes('official')) {
+            if (/\d+\.\d+/.test(str)) return 'ver-official-minor';
+            return 'ver-official';
+        }
         if (str.includes('beta') && /\d{4,}/.test(str)) return 'ver-lilac';
         if (str.includes('beta') && /\d+\.\d+/.test(str)) return 'ver-subbeta';
         if (str.includes('beta')) return 'ver-beta';
@@ -382,7 +389,7 @@ const app = {
         document.querySelectorAll('.changelog-item').forEach(item => {
             const label = item.getAttribute('data-version') || item.querySelector('.ver-pill')?.innerText || '';
             const tier = this.getVersionTier(label);
-            item.classList.remove('ver-official', 'ver-dev', 'ver-beta', 'ver-subbeta', 'ver-lilac');
+            item.classList.remove('ver-official', 'ver-official-minor', 'ver-dev', 'ver-beta', 'ver-subbeta', 'ver-lilac');
             item.classList.add(tier);
         });
     },
@@ -423,12 +430,7 @@ const app = {
         // Botón agregar enlace de Google Drive (solo admin)
         document.getElementById('btnAddDriveLink')?.classList.toggle('hidden', !adminMode);
 
-        // Botón descargar en reproductor activo (requiere iniciar sesión)
-        const npDlBtn = document.getElementById('btnNpDownload');
-        if (npDlBtn) {
-            npDlBtn.classList.toggle('locked', !isLogged);
-            npDlBtn.innerText = isLogged ? 'DESCARGAR' : 'INICIA SESIÓN PARA DESCARGAR';
-        }
+        // Reproductor activo sin botón de descarga
 
         if (this.userAudiosCache.length > 0) {
             this.renderUserAudios();
@@ -537,6 +539,7 @@ const app = {
             document.getElementById(id)?.classList.add('hidden');
         });
 
+        this.resetChangePasswordUI();
         this.closeReg();
         await this.enterGuestMode();
 
@@ -847,7 +850,7 @@ const app = {
             password,
             user_unico: apodo,
             cumpleanos,
-            fecha_nac: 'OFICIAL 4'
+            fecha_nac: 'OFICIAL 4.1'
         };
 
         try {
@@ -1045,6 +1048,7 @@ const app = {
         }
         if (v === 'settings') {
             this.closeEditProfile();
+            this.resetChangePasswordUI();
             this.updateProfileUI();
             document.getElementById('settingsView').classList.remove('hidden');
         } else if (v === 'admin') {
@@ -1081,6 +1085,157 @@ const app = {
         this.pendingAvatarFile = null;
         document.getElementById('settingsEditView').classList.add('hidden');
         document.getElementById('settingsMainView').classList.remove('hidden');
+    },
+
+    /* --- CAMBIAR CONTRASEÑA EN PERFIL (VERIFICACIÓN PREVIA + ENTER) --- */
+    resetChangePasswordUI() {
+        this.verifiedOldPassword = '';
+        const box = document.getElementById('changePasswordBox');
+        const oldStep = document.getElementById('verifyOldPassStep');
+        const newStep = document.getElementById('newPasswordStep');
+        const oldInput = document.getElementById('oldPasswordInput');
+        const newInput = document.getElementById('newPasswordInput');
+        const oldErr = document.getElementById('oldPassErrorMsg');
+        const newStatus = document.getElementById('newPassStatusMsg');
+
+        if (box) box.classList.add('hidden');
+        if (oldStep) oldStep.classList.remove('hidden');
+        if (newStep) newStep.classList.add('hidden');
+        if (oldInput) oldInput.value = '';
+        if (newInput) newInput.value = '';
+        if (oldErr) {
+            oldErr.innerText = 'La contraseña es incorrecta';
+            oldErr.classList.add('hidden');
+        }
+        if (newStatus) {
+            newStatus.innerText = 'Contraseña actualizada y guardada';
+            newStatus.classList.add('hidden');
+        }
+    },
+
+    toggleChangePasswordBox() {
+        if (!this.currentUser) return;
+        const box = document.getElementById('changePasswordBox');
+        if (!box) return;
+        const willOpen = box.classList.contains('hidden');
+        this.resetChangePasswordUI();
+        if (willOpen) {
+            box.classList.remove('hidden');
+            setTimeout(() => document.getElementById('oldPasswordInput')?.focus(), 40);
+        }
+    },
+
+    async verifyCurrentPassword() {
+        if (!this.currentUser) return;
+        const oldInput = document.getElementById('oldPasswordInput');
+        const errEl = document.getElementById('oldPassErrorMsg');
+        const oldPass = oldInput ? oldInput.value : '';
+
+        if (!oldPass) {
+            if (errEl) {
+                errEl.innerText = 'La contraseña es incorrecta';
+                errEl.classList.remove('hidden');
+            }
+            return;
+        }
+
+        if (oldInput) oldInput.disabled = true;
+        if (errEl) errEl.classList.add('hidden');
+
+        try {
+            let valid = false;
+            try {
+                const res = await this.postJson('/api/verify_password', {
+                    correo: this.currentUser.correo,
+                    password: oldPass
+                });
+                valid = res.status === 'success';
+            } catch (routeErr) {
+                // Respaldo compatible si /api/verify_password aún no está activo
+                const fallback = await this.postJson('/api/login', {
+                    email: this.currentUser.correo,
+                    password: oldPass
+                });
+                valid = fallback.status === 'success';
+            }
+
+            if (!valid) {
+                if (errEl) {
+                    errEl.innerText = 'La contraseña es incorrecta';
+                    errEl.classList.remove('hidden');
+                }
+                if (oldInput) {
+                    oldInput.disabled = false;
+                    oldInput.focus();
+                    oldInput.select();
+                }
+                return;
+            }
+
+            this.verifiedOldPassword = oldPass;
+            document.getElementById('verifyOldPassStep')?.classList.add('hidden');
+            document.getElementById('newPasswordStep')?.classList.remove('hidden');
+            setTimeout(() => document.getElementById('newPasswordInput')?.focus(), 40);
+        } catch (e) {
+            if (errEl) {
+                errEl.innerText = 'La contraseña es incorrecta';
+                errEl.classList.remove('hidden');
+            }
+        } finally {
+            if (oldInput) oldInput.disabled = false;
+        }
+    },
+
+    async submitNewPassword() {
+        if (!this.currentUser || !this.verifiedOldPassword) return;
+        const newInput = document.getElementById('newPasswordInput');
+        const statusEl = document.getElementById('newPassStatusMsg');
+        const newPass = newInput ? newInput.value : '';
+
+        if (!newPass || newPass.trim().length < 4) {
+            if (statusEl) {
+                statusEl.className = 'pass-feedback-msg pass-err';
+                statusEl.innerText = 'La nueva contraseña debe tener al menos 4 caracteres';
+                statusEl.classList.remove('hidden');
+            }
+            return;
+        }
+
+        if (newInput) newInput.disabled = true;
+
+        try {
+            const res = await this.postJson('/api/change_password', {
+                correo: this.currentUser.correo,
+                old_password: this.verifiedOldPassword,
+                new_password: newPass
+            });
+
+            if (res.status === 'success') {
+                if (statusEl) {
+                    statusEl.className = 'pass-feedback-msg pass-ok';
+                    statusEl.innerText = 'Contraseña actualizada y guardada';
+                    statusEl.classList.remove('hidden');
+                }
+                if (newInput) newInput.value = '';
+                setTimeout(() => {
+                    this.resetChangePasswordUI();
+                }, 1800);
+            } else {
+                if (statusEl) {
+                    statusEl.className = 'pass-feedback-msg pass-err';
+                    statusEl.innerText = res.message || 'No se pudo actualizar la contraseña';
+                    statusEl.classList.remove('hidden');
+                }
+            }
+        } catch (e) {
+            if (statusEl) {
+                statusEl.className = 'pass-feedback-msg pass-err';
+                statusEl.innerText = e.message || 'Error de conexión al guardar la contraseña';
+                statusEl.classList.remove('hidden');
+            }
+        } finally {
+            if (newInput) newInput.disabled = false;
+        }
     },
 
     async saveProfile() {
@@ -2453,6 +2608,85 @@ const app = {
         }).join('');
     },
 
+    formatAudioTime(sec) {
+        if (!isFinite(sec) || sec < 0) return '0:00';
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return `${m}:${String(s).padStart(2, '0')}`;
+    },
+
+    bindCustomAudioPlayer() {
+        const player = document.getElementById('mainAudioPlayer');
+        if (!player || player.dataset.customBound === '1') return;
+        player.dataset.customBound = '1';
+
+        const syncPlayBtn = () => {
+            const btn = document.getElementById('btnCustomPlayPause');
+            if (btn) btn.innerText = player.paused ? '▶' : '❚❚';
+        };
+
+        const syncProgress = () => {
+            const curEl = document.getElementById('npCurrentTime');
+            const totEl = document.getElementById('npTotalTime');
+            const fillEl = document.getElementById('npProgressFill');
+            const dur = isFinite(player.duration) && player.duration > 0 ? player.duration : 0;
+            const cur = isFinite(player.currentTime) ? player.currentTime : 0;
+            const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
+            if (curEl) curEl.innerText = this.formatAudioTime(cur);
+            if (totEl) totEl.innerText = this.formatAudioTime(dur);
+            if (fillEl) fillEl.style.width = `${pct}%`;
+        };
+
+        const syncMuteBtn = () => {
+            const muteBtn = document.getElementById('btnCustomMute');
+            if (muteBtn) muteBtn.innerText = player.muted ? 'MUTE' : 'VOL';
+        };
+
+        player.addEventListener('play', syncPlayBtn);
+        player.addEventListener('pause', syncPlayBtn);
+        player.addEventListener('ended', () => {
+            syncPlayBtn();
+            syncProgress();
+        });
+        player.addEventListener('timeupdate', syncProgress);
+        player.addEventListener('loadedmetadata', syncProgress);
+        player.addEventListener('durationchange', syncProgress);
+        player.addEventListener('volumechange', syncMuteBtn);
+    },
+
+    toggleCustomAudioPlay() {
+        const player = document.getElementById('mainAudioPlayer');
+        if (!player || !player.src) return;
+        if (player.paused) {
+            player.play().catch(() => {});
+        } else {
+            player.pause();
+        }
+    },
+
+    seekCustomAudioOffset(deltaSec) {
+        const player = document.getElementById('mainAudioPlayer');
+        if (!player || !isFinite(player.duration)) return;
+        const next = Math.min(player.duration, Math.max(0, (player.currentTime || 0) + deltaSec));
+        player.currentTime = next;
+    },
+
+    seekCustomAudio(event) {
+        const player = document.getElementById('mainAudioPlayer');
+        const track = document.getElementById('npProgressTrack');
+        if (!player || !track || !isFinite(player.duration) || player.duration <= 0) return;
+        const rect = track.getBoundingClientRect();
+        if (!rect.width) return;
+        const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+        player.currentTime = ratio * player.duration;
+    },
+
+    toggleCustomAudioMute() {
+        const player = document.getElementById('mainAudioPlayer');
+        if (!player) return;
+        player.muted = !player.muted;
+    },
+
     updateNowPlayingVisuals(item) {
         document.getElementById('npCover').src = item.portada ? this.photoUrl(item.portada) : AUDIO_DEFAULT_ICON;
         document.getElementById('npTitle').innerText = item.titulo || 'Sin título';
@@ -2471,19 +2705,15 @@ const app = {
         this.updateNowPlayingVisuals(item);
         bar.classList.remove('hidden');
 
+        const fillEl = document.getElementById('npProgressFill');
+        const curEl = document.getElementById('npCurrentTime');
+        const totEl = document.getElementById('npTotalTime');
+        if (fillEl) fillEl.style.width = '0%';
+        if (curEl) curEl.innerText = '0:00';
+        if (totEl) totEl.innerText = '0:00';
+
         player.src = this.photoUrl(item.audio_src);
         player.play().catch(() => {});
-    },
-
-    downloadCurrentAudio() {
-        if (!this.currentUser) {
-            this.showSessionNotice("Inicia sesión o regístrate desde tu Perfil para descargar audios.");
-            this.view('settings');
-            return;
-        }
-        if (this.currentPlayingAudio) {
-            this.downloadUserAudio(this.currentPlayingAudio.id);
-        }
     },
 
     async downloadUserAudio(audioId) {
@@ -2904,7 +3134,7 @@ const app = {
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${statusHtml}</td>
-                    <td>${this.escapeHtml(u.fecha_nac || 'OFICIAL 4')}${cumpleText}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'OFICIAL 4.1')}${cumpleText}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
