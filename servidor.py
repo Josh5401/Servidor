@@ -94,7 +94,7 @@ class TursoHTTPCursor:
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "JoshiArchive/4.1-oficial"
+                "User-Agent": "JoshiArchive/4.2-oficial"
             },
             method="POST"
         )
@@ -239,6 +239,7 @@ def ensure_audio_tables(cur):
             num_cancion TEXT,
             titulo TEXT,
             artista TEXT,
+            album_artist TEXT,
             productor TEXT,
             album TEXT,
             genero TEXT,
@@ -254,6 +255,7 @@ def ensure_audio_tables(cur):
     for col_def in [
         "num_disco TEXT",
         "num_cancion TEXT",
+        "album_artist TEXT",
         "productor TEXT"
     ]:
         try:
@@ -472,7 +474,7 @@ def init_db():
             hash_pass = generate_password_hash('123095', method='pbkdf2:sha256')
             cur.execute('''
                 INSERT INTO usuarios (nombre, correo, password, rango, user_unico, fecha_nac)
-                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'OFICIAL 4.1')
+                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'OFICIAL 4.2')
             ''', (mi_correo, hash_pass))
 
     try:
@@ -546,7 +548,7 @@ def register():
             nombre,
             correo,
             hash_pass,
-            data.get('fecha_nac', 'OFICIAL 4.1'),
+            data.get('fecha_nac', 'OFICIAL 4.2'),
             apodo,
             cumpleanos,
             now_str,
@@ -1288,14 +1290,14 @@ def delete_audio_folder():
         return jsonify({"status": "error", "message": str(e)})
 
 
-# --- GESTOR DE AUDIO COMPARTIDO (CON N° DISCO, N° CANCIÓN Y PRODUCTOR) ---
+# --- GESTOR DE AUDIO COMPARTIDO (CON N° DISCO, N° CANCIÓN, ARTISTA DEL ÁLBUM / ALBUMARTIST Y PRODUCTOR) ---
 @app.route('/api/user_audios/list', methods=['POST'])
 def list_user_audios():
     def _get(conn):
         cur = conn.cursor()
         ensure_audio_tables(cur)
         cur.execute(
-            """SELECT id, folder_id, num_disco, num_cancion, titulo, artista, productor,
+            """SELECT id, folder_id, num_disco, num_cancion, titulo, artista, album_artist, productor,
                       album, genero, anio, comentarios, portada, audio_src, filename,
                       mime_type, created_at
                FROM user_audios ORDER BY id ASC"""
@@ -1405,6 +1407,7 @@ def save_cloud_audio():
     orig_name = (data.get('filename') or 'audio.mp3').strip()
     titulo = (data.get('titulo') or '').strip() or os.path.splitext(orig_name)[0]
     artista = (data.get('artista') or '').strip()
+    album_artist = (data.get('album_artist') or '').strip()
     productor = (data.get('productor') or '').strip()
     album = (data.get('album') or '').strip()
     genero = (data.get('genero') or '').strip()
@@ -1421,10 +1424,10 @@ def save_cloud_audio():
         ensure_audio_tables(cur)
         cur.execute(
             """INSERT INTO user_audios
-               (correo, folder_id, num_disco, num_cancion, titulo, artista, productor,
+               (correo, folder_id, num_disco, num_cancion, titulo, artista, album_artist, productor,
                 album, genero, anio, comentarios, portada, audio_src, filename, mime_type, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (correo, folder_id, num_disco, num_cancion, titulo, artista, productor,
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (correo, folder_id, num_disco, num_cancion, titulo, artista, album_artist, productor,
              album, genero, anio, comentarios, portada, audio_url, orig_name, mime, fecha_str)
         )
         return None
@@ -1464,6 +1467,7 @@ def upload_user_audio_direct():
     orig_name = audio_file.filename or 'audio.mp3'
     titulo = (request.form.get('titulo') or '').strip() or os.path.splitext(orig_name)[0]
     artista = (request.form.get('artista') or '').strip()
+    album_artist = (request.form.get('album_artist') or '').strip()
     productor = (request.form.get('productor') or '').strip()
     album = (request.form.get('album') or '').strip()
     genero = (request.form.get('genero') or '').strip()
@@ -1486,10 +1490,10 @@ def upload_user_audio_direct():
             ensure_audio_tables(cur)
             cur.execute(
                 """INSERT INTO user_audios
-                   (correo, folder_id, num_disco, num_cancion, titulo, artista, productor,
+                   (correo, folder_id, num_disco, num_cancion, titulo, artista, album_artist, productor,
                     album, genero, anio, comentarios, portada, audio_src, filename, mime_type, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (correo, folder_id, num_disco, num_cancion, titulo, artista, productor,
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (correo, folder_id, num_disco, num_cancion, titulo, artista, album_artist, productor,
                  album, genero, anio, comentarios, portada, safe_name, orig_name, mime, fecha_str)
             )
 
@@ -1514,6 +1518,7 @@ def update_user_audio():
     num_cancion = str(data.get('num_cancion') or '').strip()
     titulo = (data.get('titulo') or '').strip() or 'Sin título'
     artista = (data.get('artista') or '').strip()
+    album_artist = (data.get('album_artist') or '').strip()
     productor = (data.get('productor') or '').strip()
     album = (data.get('album') or '').strip()
     genero = (data.get('genero') or '').strip()
@@ -1529,9 +1534,9 @@ def update_user_audio():
         cur.execute(
             """UPDATE user_audios
                SET folder_id = ?, num_disco = ?, num_cancion = ?, titulo = ?, artista = ?,
-                   productor = ?, album = ?, genero = ?, anio = ?, comentarios = ?, portada = ?
+                   album_artist = ?, productor = ?, album = ?, genero = ?, anio = ?, comentarios = ?, portada = ?
                WHERE id = ?""",
-            (folder_id, num_disco, num_cancion, titulo, artista, productor,
+            (folder_id, num_disco, num_cancion, titulo, artista, album_artist, productor,
              album, genero, anio, comentarios, portada, audio_id)
         )
         return None
