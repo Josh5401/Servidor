@@ -94,7 +94,7 @@ class TursoHTTPCursor:
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "JoshiArchive/4.0-oficial"
+                "User-Agent": "JoshiArchive/4.1-oficial"
             },
             method="POST"
         )
@@ -472,7 +472,7 @@ def init_db():
             hash_pass = generate_password_hash('123095', method='pbkdf2:sha256')
             cur.execute('''
                 INSERT INTO usuarios (nombre, correo, password, rango, user_unico, fecha_nac)
-                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'OFICIAL 4')
+                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'OFICIAL 4.1')
             ''', (mi_correo, hash_pass))
 
     try:
@@ -546,7 +546,7 @@ def register():
             nombre,
             correo,
             hash_pass,
-            data.get('fecha_nac', 'OFICIAL 4'),
+            data.get('fecha_nac', 'OFICIAL 4.1'),
             apodo,
             cumpleanos,
             now_str,
@@ -632,6 +632,70 @@ def update_profile():
         if not updated_user:
             return jsonify({"status": "error", "message": "Usuario no encontrado"})
         return jsonify({"status": "success", "user": updated_user})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/verify_password', methods=['POST'])
+def verify_password():
+    data = request.get_json(silent=True) or {}
+    correo = (data.get('correo') or '').strip().lower()
+    password = data.get('password') or ''
+
+    if not correo or not password:
+        return jsonify({"status": "error", "message": "La contraseña es incorrecta"})
+
+    def _verify(conn):
+        cur = conn.cursor()
+        cur.execute("SELECT password FROM usuarios WHERE LOWER(correo) = LOWER(?)", (correo,))
+        user = fetch_one_dict(cur)
+        if user and check_password_hash(user['password'], password):
+            touch_presence(cur, correo, is_init=False)
+            return True
+        return False
+
+    try:
+        if run_db(_verify):
+            return jsonify({"status": "success"})
+        return jsonify({"status": "error", "message": "La contraseña es incorrecta"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/change_password', methods=['POST'])
+def change_password():
+    data = request.get_json(silent=True) or {}
+    correo = (data.get('correo') or '').strip().lower()
+    old_password = data.get('old_password') or ''
+    new_password = data.get('new_password') or ''
+
+    if not correo or not old_password:
+        return jsonify({"status": "error", "message": "La contraseña es incorrecta"})
+    if len(new_password.strip()) < 4:
+        return jsonify({"status": "error", "message": "La nueva contraseña debe tener al menos 4 caracteres"})
+
+    def _change(conn):
+        cur = conn.cursor()
+        cur.execute("SELECT password FROM usuarios WHERE LOWER(correo) = LOWER(?)", (correo,))
+        user = fetch_one_dict(cur)
+        if not user:
+            return "Usuario no encontrado"
+        if not check_password_hash(user['password'], old_password):
+            return "La contraseña es incorrecta"
+
+        new_hash = generate_password_hash(new_password, method='pbkdf2:sha256')
+        cur.execute(
+            "UPDATE usuarios SET password = ? WHERE LOWER(correo) = LOWER(?)",
+            (new_hash, correo)
+        )
+        touch_presence(cur, correo, is_init=False)
+        return None
+
+    try:
+        err_msg = run_db(_change)
+        if err_msg:
+            return jsonify({"status": "error", "message": err_msg})
+        return jsonify({"status": "success", "message": "Contraseña actualizada y guardada"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
