@@ -8,6 +8,17 @@ from database import USE_TURSO, run_db, fetch_one_dict, touch_presence
 auth_bp = Blueprint('auth', __name__)
 
 
+def _ensure_user_extra_cols(cur):
+    for col_sql in (
+        "ALTER TABLE usuarios ADD COLUMN cumpleanos TEXT",
+        "ALTER TABLE usuarios ADD COLUMN beta_opt_in TEXT DEFAULT 'auto'",
+    ):
+        try:
+            cur.execute(col_sql)
+        except Exception:
+            pass
+
+
 @auth_bp.route('/api/register', methods=['POST'])
 def register():
     data = request.get_json(silent=True) or {}
@@ -17,6 +28,9 @@ def register():
     password = data.get('password') or ''
     apodo = (data.get('user_unico') or '').strip().lstrip('@')
     cumpleanos = (data.get('cumpleanos') or '').strip()
+    beta_opt_in = (data.get('beta_opt_in') or 'auto').strip().lower()
+    if beta_opt_in not in ('auto', 'on', 'off'):
+        beta_opt_in = 'auto'
 
     if not nombre or not correo or not password:
         return jsonify({"status": "error", "message": "Completa todos los campos obligatorios"})
@@ -25,15 +39,12 @@ def register():
 
     def _insert(conn):
         cur = conn.cursor()
-        try:
-            cur.execute("ALTER TABLE usuarios ADD COLUMN cumpleanos TEXT")
-        except Exception:
-            pass
+        _ensure_user_extra_cols(cur)
 
         hash_pass = generate_password_hash(password, method='pbkdf2:sha256')
         cur.execute('''
-            INSERT INTO usuarios (nombre, correo, password, fecha_nac, user_unico, cumpleanos, rango, last_seen, session_start, active_minutes)
-            VALUES (?, ?, ?, ?, ?, ?, 'User', ?, ?, 0)
+            INSERT INTO usuarios (nombre, correo, password, fecha_nac, user_unico, cumpleanos, beta_opt_in, rango, last_seen, session_start, active_minutes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'User', ?, ?, 0)
         ''', (
             nombre,
             correo,
@@ -41,6 +52,7 @@ def register():
             data.get('fecha_nac', 'OFICIAL 4.2'),
             apodo,
             cumpleanos,
+            beta_opt_in,
             now_str,
             now_str
         ))
@@ -66,11 +78,14 @@ def login():
 
     def _auth(conn):
         cur = conn.cursor()
+        _ensure_user_extra_cols(cur)
         cur.execute("SELECT * FROM usuarios WHERE LOWER(correo) = LOWER(?)", (email,))
         user = fetch_one_dict(cur)
         if user and check_password_hash(user['password'], password):
             touch_presence(cur, user['correo'], is_init=True)
             user.pop('password', None)
+            if user.get('beta_opt_in') not in ('auto', 'on', 'off'):
+                user['beta_opt_in'] = 'auto'
             return user
         return None
 
@@ -79,6 +94,33 @@ def login():
         if user:
             return jsonify({"status": "success", **user})
         return jsonify({"status": "error", "message": "Denegado"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@auth_bp.route('/api/beta_preference', methods=['POST'])
+def update_beta_preference():
+    data = request.get_json(silent=True) or {}
+    correo = (data.get('correo') or '').strip().lower()
+    beta_opt_in = (data.get('beta_opt_in') or 'auto').strip().lower()
+
+    if not correo:
+        return jsonify({"status": "error", "message": "Correo requerido"})
+    if beta_opt_in not in ('auto', 'on', 'off'):
+        return jsonify({"status": "error", "message": "Modo beta inválido"})
+
+    def _save_pref(conn):
+        cur = conn.cursor()
+        _ensure_user_extra_cols(cur)
+        cur.execute(
+            "UPDATE usuarios SET beta_opt_in = ? WHERE LOWER(correo) = LOWER(?)",
+            (beta_opt_in, correo)
+        )
+        touch_presence(cur, correo, is_init=False)
+
+    try:
+        run_db(_save_pref)
+        return jsonify({"status": "success", "beta_opt_in": beta_opt_in})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
@@ -98,10 +140,7 @@ def update_profile():
 
     def _update(conn):
         cur = conn.cursor()
-        try:
-            cur.execute("ALTER TABLE usuarios ADD COLUMN cumpleanos TEXT")
-        except Exception:
-            pass
+        _ensure_user_extra_cols(cur)
 
         cur.execute(
             "SELECT id FROM usuarios WHERE LOWER(user_unico) = LOWER(?) AND LOWER(correo) != LOWER(?)",
@@ -117,7 +156,7 @@ def update_profile():
             (nombre, apodo, cumpleanos, correo)
         )
         cur.execute(
-            "SELECT id, nombre, correo, foto, rango, fecha_nac, user_unico, cumpleanos FROM usuarios WHERE LOWER(correo) = LOWER(?)",
+            "SELECT id, nombre, correo, foto, rango, fecha_nac, user_unico, cumpleanos, beta_opt_in FROM usuarios WHERE LOWER(correo) = LOWER(?)",
             (correo,)
         )
         return fetch_one_dict(cur), None
