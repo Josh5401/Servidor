@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-    <title>JOSHI ARCHIVE - OFICIAL 4</title>
+    <title>JOSHI ARCHIVE - OFICIAL 4.1</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Anton&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
@@ -16,6 +16,7 @@
             --accent-light: #ff6b6b;
             --blue-dark: #0a236b; --blue-light: #2d5bff; --danger: #a80000;
             --official-red: #ff3b3b; --official-dark: #7a0000;
+            --official-minor-magenta: #ff00aa; --official-minor-dark: #6b0047; --official-minor-light: #ff80d5;
             --beta-blue: #2d5bff; --beta-dark: #0a236b;
             --subbeta-green: #00e676; --subbeta-dark: #005c2e;
             --lilac-main: #b388ff; --lilac-dark: #4a148c;
@@ -100,12 +101,13 @@
         .profile-auth-title { color: var(--accent-light); font-family: var(--font-display); font-size: 1.35rem; letter-spacing: 0.8px; margin-bottom: 12px; text-align: center; }
         body.light-mode .profile-auth-title { color: var(--accent-dark); }
 
-        /* Mini enlaces sociales en Perfil */
-        .profile-quick-socials { display: flex; gap: 8px; width: 100%; margin-top: 12px; }
-        .mini-social-pill { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 10px; text-decoration: none; font-family: var(--font-display); font-size: 0.8rem; letter-spacing: 0.5px; transition: transform 0.15s; }
-        .mini-social-pill:hover { transform: translateY(-2px); }
-        .mini-bandlab { background: #f53b3b; color: #ffffff; border: 1px solid #ff6b6b; }
-        .mini-x { background: #000000; color: #ffffff; border: 1px solid #555555; }
+        /* Caja de Cambio de Contraseña en Perfil */
+        .change-pass-box { background: var(--card-bg); border: 1px solid var(--accent-main); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+        .pass-feedback-msg { font-family: var(--font-mono); font-size: 0.8rem; margin-top: 2px; text-align: left; }
+        .pass-feedback-msg.pass-err { color: #ff5252; font-weight: bold; }
+        body.light-mode .pass-feedback-msg.pass-err { color: #c62828; }
+        .pass-feedback-msg.pass-ok { color: #00e676; font-weight: bold; }
+        body.light-mode .pass-feedback-msg.pass-ok { color: #00793c; }
 
         .edit-panel-box { width: 540px; max-width: 100%; background: var(--panel-bg); border-radius: 30px; padding: 28px; border: 2px solid var(--accent-main); box-shadow: 0 20px 50px rgba(0,0,0,0.75); max-height: 92vh; overflow-y: auto; }
         .edit-title { text-align: center; color: var(--accent-light); font-family: var(--font-display); font-size: 1.7rem; letter-spacing: 1px; margin-bottom: 16px; }
@@ -182,6 +184,7 @@
         .version-banner { background: linear-gradient(135deg, var(--accent-dark), var(--accent-main)); border-radius: 20px; padding: 26px; margin-bottom: 22px; color: white; box-shadow: 0 10px 30px rgba(255, 59, 59, 0.28); }
         .version-banner.ver-beta { background: linear-gradient(135deg, #0a236b, #1d4ed8, #2d5bff); box-shadow: 0 10px 30px rgba(45, 91, 255, 0.32); border: 1px solid rgba(138, 180, 255, 0.45); }
         .version-banner.ver-official { background: linear-gradient(135deg, #690000, #d32f2f, #ff3b3b); box-shadow: 0 10px 30px rgba(255, 59, 59, 0.32); border: 1px solid rgba(255, 120, 120, 0.5); }
+        .version-banner.ver-official-minor { background: linear-gradient(135deg, #6b0047, #c2007b, #ff00aa); box-shadow: 0 10px 30px rgba(255, 0, 170, 0.34); border: 1px solid rgba(255, 128, 213, 0.55); }
         .version-banner.ver-subbeta { background: linear-gradient(135deg, #004d26, #00b85c); box-shadow: 0 10px 30px rgba(0, 230, 118, 0.25); }
         .version-banner.ver-lilac { background: linear-gradient(135deg, #3b136e, #8e44ad, #b388ff); box-shadow: 0 10px 30px rgba(179, 136, 255, 0.3); border: 1px solid rgba(179, 136, 255, 0.55); }
         .version-banner h3 { font-family: var(--font-display); font-size: 2.1rem; margin-bottom: 6px; letter-spacing: 0.8px; }
@@ -197,6 +200,9 @@
         .changelog-item.ver-official { border-left-color: var(--official-red); }
         .changelog-item.ver-official .ver-pill { background: rgba(255, 59, 59, 0.2); border-color: var(--official-red); color: #ff8a8a; }
         body.light-mode .changelog-item.ver-official .ver-pill { color: #b71c1c; }
+        .changelog-item.ver-official-minor { border-left-color: var(--official-minor-magenta); }
+        .changelog-item.ver-official-minor .ver-pill { background: rgba(255, 0, 170, 0.22); border-color: var(--official-minor-magenta); color: #ff80d5; }
+        body.light-mode .changelog-item.ver-official-minor .ver-pill { color: #8f005f; }
         .changelog-item.ver-dev { border-left-color: #ff9100; }
         .changelog-item.ver-dev .ver-pill { background: rgba(255, 145, 0, 0.2); border-color: #ff9100; color: #ffcc80; }
         body.light-mode .changelog-item.ver-dev .ver-pill { color: #b25e00; }
@@ -393,7 +399,16 @@
         body.light-mode .now-playing-title { color: #1b122e; }
         .now-playing-sub { font-family: var(--font-mono); font-size: 0.82rem; color: #d1b3ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
         body.light-mode .now-playing-sub { color: #5b32a8; }
-        .now-playing-bar audio { width: 100%; height: 38px; border-radius: 10px; outline: none; }
+        /* Reproductor personalizado acorde a la interfaz (sin menú nativo de descarga) */
+        .custom-audio-controls { display: flex; align-items: center; gap: 9px; background: var(--input-bg); border: 1px solid rgba(179, 136, 255, 0.45); border-radius: 999px; padding: 8px 14px; }
+        .btn-np-play { width: 36px; height: 36px; border-radius: 50%; border: none; background: linear-gradient(135deg, #6200ea, #b388ff); color: #ffffff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 3px 12px rgba(179, 136, 255, 0.4); }
+        .btn-np-play:hover { transform: scale(1.06); }
+        .btn-np-skip, .btn-np-mute { background: transparent; border: 1px solid var(--card-border); border-radius: 8px; color: var(--text-main); font-family: var(--font-mono); font-size: 0.72rem; font-weight: bold; padding: 5px 7px; cursor: pointer; flex-shrink: 0; }
+        .btn-np-skip:hover, .btn-np-mute:hover { border-color: var(--lilac-main); color: var(--lilac-main); }
+        .np-time-text { font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-main); min-width: 38px; text-align: center; user-select: none; flex-shrink: 0; }
+        .np-progress-track { position: relative; flex: 1; height: 7px; border-radius: 999px; background: rgba(179, 136, 255, 0.22); cursor: pointer; display: flex; align-items: center; min-width: 60px; }
+        .np-progress-fill { height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, #7c4dff, #ff00aa); pointer-events: none; }
+        .np-progress-thumb { width: 13px; height: 13px; border-radius: 50%; background: #ffffff; border: 2px solid #7c4dff; margin-left: -6px; pointer-events: none; box-shadow: 0 0 8px rgba(179, 136, 255, 0.75); }
 
         .audios-list { display: flex; flex-direction: column; gap: 12px; }
         .audio-card { background: var(--card-bg); border: 1px solid var(--card-border); border-left: 4px solid var(--lilac-main); border-radius: 16px; padding: 14px; display: flex; gap: 14px; align-items: center; }
@@ -544,7 +559,7 @@
     </style>
 </head>
 <body>
-    <div class="title-bar">JOSHI ARCHIVE - OFICIAL 4</div>
+    <div class="title-bar">JOSHI ARCHIVE - OFICIAL 4.1</div>
 
     <!-- BOTÓN DE PERFIL SIEMPRE ACCESIBLE (MODO INVITADO O USUARIO LOGUEADO) -->
     <button type="button" id="profileCornerBtn" class="profile-corner-btn" onclick="app.view('settings')" title="Abrir Perfil">
@@ -565,17 +580,6 @@
                 <p id="setCumple" class="profile-meta hidden">Cumpleaños: Sin asignar</p>
                 <p id="setUserRank" style="color:var(--accent-light); margin-top:8px; letter-spacing:1px;">MODO INVITADO</p>
 
-                <!-- Accesos rápidos a Mis Redes Sociales en Perfil -->
-                <div class="profile-quick-socials">
-                    <a href="https://www.bandlab.com/loverckun" target="_blank" rel="noopener noreferrer" class="mini-social-pill mini-bandlab" title="BandLab">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="9" width="3" height="6" rx="1.5"/><rect x="7" y="5" width="3" height="14" rx="1.5"/><rect x="12" y="2" width="3" height="20" rx="1.5"/><rect x="17" y="7" width="3" height="10" rx="1.5"/></svg>
-                        <span>BANDLAB</span>
-                    </a>
-                    <a href="https://x.com/home" target="_blank" rel="noopener noreferrer" class="mini-social-pill mini-x" title="X">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
-                        <span>X</span>
-                    </a>
-                </div>
             </div>
 
             <div class="settings-right">
@@ -607,7 +611,7 @@
 
                     <!-- FORMULARIO NUEVO REGISTRO -->
                     <div id="regBox" class="hidden">
-                        <h3 class="profile-auth-title">NUEVO REGISTRO — OFICIAL 4</h3>
+                        <h3 class="profile-auth-title">NUEVO REGISTRO — OFICIAL 4.1</h3>
 
                         <div class="edit-avatar-wrap">
                             <img id="regFotoPreview" src="/uploads/default.png" class="edit-avatar-preview" onclick="document.getElementById('regFoto').click()">
@@ -650,6 +654,22 @@
                 <!-- ACCIONES DE USUARIO LOGUEADO (OCULTO EN MODO INVITADO) -->
                 <div id="loggedProfileActions" class="hidden" style="display:flex; flex-direction:column; gap:8px;">
                     <button type="button" class="btn-animated" onclick="app.openEditProfile()">EDITAR PERFIL</button>
+
+                    <!-- CAMBIAR CONTRASEÑA EN MEDIO DE EDITAR PERFIL Y CERRAR SESIÓN -->
+                    <button type="button" id="btnToggleChangePass" class="btn-ghost" style="border-color:var(--accent-main); color:var(--text-main);" onclick="app.toggleChangePasswordBox()">CAMBIAR CONTRASEÑA</button>
+                    <div id="changePasswordBox" class="change-pass-box hidden">
+                        <div id="verifyOldPassStep">
+                            <label class="edit-field-label" for="oldPasswordInput">ESCRIBE TU ÚLTIMA CONTRASEÑA Y PRESIONA ENTER</label>
+                            <input type="password" id="oldPasswordInput" class="edit-input" style="margin-bottom:4px;" placeholder="Última contraseña..." autocomplete="current-password" onkeydown="if(event.key==='Enter'){event.preventDefault(); app.verifyCurrentPassword();}">
+                            <p id="oldPassErrorMsg" class="pass-feedback-msg pass-err hidden">La contraseña es incorrecta</p>
+                        </div>
+                        <div id="newPasswordStep" class="hidden">
+                            <label class="edit-field-label" for="newPasswordInput">ESCRIBE TU NUEVA CONTRASEÑA Y PRESIONA ENTER</label>
+                            <input type="password" id="newPasswordInput" class="edit-input" style="margin-bottom:4px;" placeholder="Nueva contraseña..." autocomplete="new-password" onkeydown="if(event.key==='Enter'){event.preventDefault(); app.submitNewPassword();}">
+                            <p id="newPassStatusMsg" class="pass-feedback-msg pass-ok hidden">Contraseña actualizada y guardada</p>
+                        </div>
+                    </div>
+
                     <button type="button" id="btnSwitchAdminView" class="btn-ghost hidden" style="border-color:var(--accent-main); color:var(--accent-light);" onclick="app.toggleAdminUserView()">IR A PANEL DE ADMINISTRADOR</button>
                     <button type="button" class="btn-animated" style="background:var(--danger);" onclick="app.logout('manual')">CERRAR SESIÓN</button>
                 </div>
@@ -659,7 +679,7 @@
         </div>
 
         <div id="settingsEditView" class="edit-panel-box hidden">
-            <h2 class="edit-title">EDITAR PERFIL — OFICIAL 4</h2>
+            <h2 class="edit-title">EDITAR PERFIL — OFICIAL 4.1</h2>
 
             <div class="edit-avatar-wrap">
                 <img id="editFotoPreview" src="" class="edit-avatar-preview" onclick="document.getElementById('editFotoInput').click()">
@@ -712,7 +732,7 @@
     <div id="adminView" class="admin-wrap hidden">
         <div class="glass-panel" style="max-width:1250px; margin:auto;">
             <div class="admin-top-bar">
-                <h2 style="color:var(--accent-light); font-size:1.6rem; letter-spacing:0.8px;">PANEL DE ADMINISTRACIÓN — OFICIAL 4</h2>
+                <h2 style="color:var(--accent-light); font-size:1.6rem; letter-spacing:0.8px;">PANEL DE ADMINISTRACIÓN — OFICIAL 4.1</h2>
                 <button type="button" class="btn-ghost" style="width:auto; padding:10px 16px; margin:0; border-color:var(--accent-main); color:var(--accent-light);" onclick="app.openUserDashboardAsAdmin()">VER MENÚ DE USUARIO</button>
             </div>
 
@@ -793,7 +813,7 @@
                     <svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c-3.9 2.2-6 6.2-6 10.5l-2.5 2.5v2h4.2l1.8 2h5l1.8-2h4.2v-2L18 13c0-4.3-2.1-8.3-6-10.5zm0 5.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg>
                     <span class="nav-label">NUEVA VERSIÓN</span>
                 </span>
-                <span class="nav-tag" style="color:#ff8a8a;">OFICIAL 4</span>
+                <span class="nav-tag" style="color:#ff80d5;">OFICIAL 4.1</span>
             </button>
 
             <button id="navAbout" class="nav-item" onclick="app.userTab('about')" title="Sobre Mí">
@@ -867,13 +887,20 @@
         </aside>
 
         <main class="user-main-area">
-            <!-- 1. SECCIÓN NUEVA VERSIÓN (OFICIAL 4 EN ROJO) -->
+            <!-- 1. SECCIÓN NUEVA VERSIÓN (OFICIAL 4.1 EN MAGENTA) -->
             <section id="userSecVersion" class="glass-panel section-card">
-                <div class="version-banner ver-official">
-                    <h3>JOSHI ARCHIVE — OFICIAL 4</h3>
-                    <p>Lanzamiento Oficial 4: sección Google Drive organizada por carpetas, descargas y notas protegidas con cuenta, menú lateral adaptativo en teléfono y tipografía unificada</p>
+                <div class="version-banner ver-official-minor">
+                    <h3>JOSHI ARCHIVE — OFICIAL 4.1</h3>
+                    <p>Actualización Oficial 4.1: reproductor de audio personalizado sin menú nativo de descarga, cambio de contraseña en perfil, enlace oficial de X (@koreanstudio001) y versiones Oficial con punto decimal en color magenta</p>
                 </div>
                 <div id="changelogList" class="changelog-list">
+                    <div class="changelog-item ver-official-minor" data-version="OFICIAL 4.1">
+                        <div class="changelog-header">
+                            <h4>ACTUALIZACIÓN OFICIAL 4.1 — REPRODUCTOR PERSONALIZADO, CAMBIO DE CONTRASEÑA Y ENLACE OFICIAL DE X</h4>
+                            <span class="ver-pill">OFICIAL 4.1</span>
+                        </div>
+                        <p>Se reemplaza el reproductor nativo del navegador por un reproductor personalizado acorde a la interfaz sin opción de descarga en el reproductor, se añade el cambio de contraseña con verificación previa al presionar Enter entre Editar Perfil y Cerrar Sesión, se limpian los accesos duplicados del perfil, se actualiza el enlace oficial de X a @koreanstudio001 y se identifican en color magenta las versiones Oficiales con punto decimal (.1, .2, etc.).</p>
+                    </div>
                     <div class="changelog-item ver-official" data-version="OFICIAL 4">
                         <div class="changelog-header">
                             <h4>LANZAMIENTO OFICIAL 4 — GOOGLE DRIVE, SEGURIDAD DE CUENTA Y MENÚ LATERAL EN TELÉFONO</h4>
@@ -990,7 +1017,7 @@
                         <span class="btn-social-bandlab">ABRIR BANDLAB ↗</span>
                     </a>
 
-                    <a href="https://x.com/home" target="_blank" rel="noopener noreferrer" class="social-card social-card-x">
+                    <a href="https://x.com/koreanstudio001" target="_blank" rel="noopener noreferrer" class="social-card social-card-x">
                         <div class="social-card-top">
                             <div class="social-logo-badge-x">
                                 <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -999,7 +1026,7 @@
                             </div>
                             <div>
                                 <div class="social-card-title">X</div>
-                                <div class="social-card-handle">x.com/home</div>
+                                <div class="social-card-handle">@koreanstudio001 • x.com/koreanstudio001</div>
                             </div>
                         </div>
                         <p class="social-card-desc">Sigue mis publicaciones, avisos de lanzamientos y novedades directamente en X.</p>
@@ -1116,7 +1143,7 @@
                         <div id="audioFoldersBar" class="folders-chips"></div>
                     </div>
 
-                    <!-- REPRODUCTOR ACTIVO -->
+                    <!-- REPRODUCTOR ACTIVO PERSONALIZADO (SIN DESCARGAR EN EL REPRODUCTOR) -->
                     <div id="nowPlayingBar" class="now-playing-bar hidden">
                         <div class="now-playing-top">
                             <img id="npCover" src="" class="now-playing-cover">
@@ -1124,9 +1151,20 @@
                                 <div id="npTitle" class="now-playing-title">Selecciona un audio</div>
                                 <div id="npSub" class="now-playing-sub">Artista • Álbum</div>
                             </div>
-                            <button type="button" id="btnNpDownload" class="btn-aud btn-aud-dl" onclick="app.downloadCurrentAudio()">DESCARGAR</button>
                         </div>
-                        <audio id="mainAudioPlayer" controls preload="metadata"></audio>
+                        <audio id="mainAudioPlayer" preload="metadata"></audio>
+                        <div id="customAudioControls" class="custom-audio-controls">
+                            <button type="button" id="btnCustomPlayPause" class="btn-np-play" onclick="app.toggleCustomAudioPlay()" title="Reproducir / Pausar">▶</button>
+                            <button type="button" class="btn-np-skip" onclick="app.seekCustomAudioOffset(-10)" title="Retroceder 10s">-10s</button>
+                            <span id="npCurrentTime" class="np-time-text">0:00</span>
+                            <div id="npProgressTrack" class="np-progress-track" onclick="app.seekCustomAudio(event)">
+                                <div id="npProgressFill" class="np-progress-fill"></div>
+                                <div id="npProgressThumb" class="np-progress-thumb"></div>
+                            </div>
+                            <span id="npTotalTime" class="np-time-text">0:00</span>
+                            <button type="button" class="btn-np-skip" onclick="app.seekCustomAudioOffset(10)" title="Adelantar 10s">+10s</button>
+                            <button type="button" id="btnCustomMute" class="btn-np-mute" onclick="app.toggleCustomAudioMute()" title="Silenciar / Activar sonido">VOL</button>
+                        </div>
                     </div>
 
                     <!-- LISTA DE PISTAS DE AUDIO -->
@@ -1309,6 +1347,6 @@
         <button type="button" class="btn-animated" style="max-width:220px; margin-top:14px;" onclick="app.closeLightbox()">CERRAR</button>
     </div>
 
-    <script src="/static/js/main.js?v=404"></script>
+    <script src="/static/js/main.js?v=405"></script>
 </body>
 </html>
