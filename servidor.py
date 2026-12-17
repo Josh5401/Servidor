@@ -94,7 +94,7 @@ class TursoHTTPCursor:
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "JoshiArchive/261412.2"
+                "User-Agent": "JoshiArchive/4.0-dev-b4a"
             },
             method="POST"
         )
@@ -207,7 +207,6 @@ def is_admin_user(cur, correo):
     row = cur.fetchone()
     return bool(row and str(row[0] or '').strip().lower() == 'admin')
 
-
 def ensure_user_images_table(cur):
     cur.execute('''
         CREATE TABLE IF NOT EXISTS user_images (
@@ -260,6 +259,16 @@ def ensure_audio_tables(cur):
             cur.execute(f"ALTER TABLE user_audios ADD COLUMN {col_def}")
         except Exception:
             pass
+
+
+
+def ensure_about_table(cur):
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS site_settings (
+            clave TEXT PRIMARY KEY,
+            valor TEXT
+        )
+    ''')
 
 
 def ensure_feedback_table(cur):
@@ -447,7 +456,7 @@ def init_db():
             hash_pass = generate_password_hash('123095', method='pbkdf2:sha256')
             cur.execute('''
                 INSERT INTO usuarios (nombre, correo, password, rango, user_unico, fecha_nac)
-                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'BETA 261412.2')
+                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'DEV B4A')
             ''', (mi_correo, hash_pass))
 
     try:
@@ -521,7 +530,7 @@ def register():
             nombre,
             correo,
             hash_pass,
-            data.get('fecha_nac', 'BETA 261412.2'),
+            data.get('fecha_nac', 'DEV B4A'),
             apodo,
             cumpleanos,
             now_str,
@@ -559,7 +568,6 @@ def login():
         return jsonify({"status": "error", "message": "Denegado"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
-
 
 @app.route('/api/update_profile', methods=['POST'])
 def update_profile():
@@ -653,6 +661,54 @@ def upload_photo():
 
         run_db(_save_photo)
         return jsonify({"status": "success", "foto": valor_foto})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+
+# --- SECCIÓN SOBRE MÍ (PÚBLICA EN LECTURA, EDITABLE POR ADMIN) ---
+@app.route('/api/about/get', methods=['POST'])
+def get_about():
+    def _get(conn):
+        cur = conn.cursor()
+        ensure_about_table(cur)
+        cur.execute("SELECT valor FROM site_settings WHERE clave = 'about_me'")
+        row = cur.fetchone()
+        return row[0] if row and row[0] is not None else ''
+
+    try:
+        content = run_db(_get)
+        return jsonify({"status": "success", "content": content})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/about/save', methods=['POST'])
+def save_about():
+    data = request.get_json(silent=True) or {}
+    correo = (data.get('correo') or '').strip().lower()
+    content = data.get('content') or ''
+
+    if not correo:
+        return jsonify({"status": "error", "message": "Correo requerido"})
+
+    def _save(conn):
+        cur = conn.cursor()
+        if not is_admin_user(cur, correo):
+            return "Solo el administrador puede editar Sobre Mí"
+        ensure_about_table(cur)
+        cur.execute("SELECT clave FROM site_settings WHERE clave = 'about_me'")
+        if cur.fetchone():
+            cur.execute("UPDATE site_settings SET valor = ? WHERE clave = 'about_me'", (content,))
+        else:
+            cur.execute("INSERT INTO site_settings (clave, valor) VALUES ('about_me', ?)", (content,))
+        return None
+
+    try:
+        err = run_db(_save)
+        if err:
+            return jsonify({"status": "error", "message": err})
+        return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
