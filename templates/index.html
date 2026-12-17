@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+    <title>JOSHI ARCHIVE - OFICIAL 4.2</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Anton&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/base.css?v=406">
+    <link rel="stylesheet" href="/static/css/layout.css?v=406">
+    <link rel="stylesheet" href="/static/css/modules.css?v=406">
+</head>
+<body>
+    <div class="title-bar">JOSHI ARCHIVE - OFICIAL 4.2</div>
+
+    <!-- BOTÓN DE PERFIL SIEMPRE ACCESIBLE (MODO INVITADO O USUARIO LOGUEADO) -->
+    <button type="button" id="profileCornerBtn" class="profile-corner-btn" onclick="app.view('settings')" title="Abrir Perfil">
+        <img id="topIcon" src="/uploads/default.png" class="user-icon" alt="Perfil">
+        <div class="profile-corner-label">
+            <span id="cornerUserName" class="profile-corner-name">INVITADO</span>
+            <span id="cornerUserSub" class="profile-corner-sub">PERFIL / ENTRAR</span>
+        </div>
+    </button>
+
+    <!-- PANEL DE PERFIL (INCLUYE TEMAS BLANCO/OSCURO/ADAPTATIVO + INICIO DE SESIÓN / REGISTRO EN INVITADO + EDICIÓN DE CUENTA) -->
+    <div id="settingsView" class="settings-overlay hidden">
+        <div id="settingsMainView" class="settings-container">
+            <div class="settings-left">
+                <img id="setFoto" src="/uploads/default.png" class="profile-pic-big" onclick="app.handleProfileAvatarClick()" title="Perfil">
+                <h2 id="setNombre" style="font-size:1.65rem;">Invitado</h2>
+                <p id="setApodo" class="profile-meta" style="color:var(--accent-light);">@invitado</p>
+                <p id="setCumple" class="profile-meta hidden">Cumpleaños: Sin asignar</p>
+                <p id="setUserRank" style="color:var(--accent-light); margin-top:8px; letter-spacing:1px;">MODO INVITADO</p>
+            </div>
+
+            <div class="settings-right">
+                <!-- SELECTOR DE TEMA: BLANCO, OSCURO Y ADAPTATIVO -->
+                <div class="theme-switcher-box">
+                    <div class="theme-switcher-header">
+                        <span>TEMA DE INTERFAZ</span>
+                        <span id="themeActiveLabel" class="theme-active-badge">ADAPTATIVO</span>
+                    </div>
+                    <div class="theme-btn-group">
+                        <button type="button" id="btnThemeLight" class="theme-opt-btn" onclick="app.setThemeMode('light')">BLANCO</button>
+                        <button type="button" id="btnThemeDark" class="theme-opt-btn" onclick="app.setThemeMode('dark')">OSCURO</button>
+                        <button type="button" id="btnThemeAuto" class="theme-opt-btn active" onclick="app.setThemeMode('adaptive')">ADAPTATIVO</button>
+                    </div>
+                </div>
+
+                <!-- SECCIÓN DE INICIO DE SESIÓN Y REGISTRO (VISIBLE EN MODO INVITADO) -->
+                <div id="guestAuthSection" class="profile-auth-box">
+                    <div id="sessionNotice" class="session-notice hidden"></div>
+
+                    <!-- FORMULARIO INICIAR SESIÓN -->
+                    <div id="loginBox">
+                        <h3 class="profile-auth-title">INICIAR SESIÓN</h3>
+                        <input type="email" id="email" placeholder="CORREO ELECTRÓNICO">
+                        <input type="password" id="pass" placeholder="CONTRASEÑA">
+                        <button type="button" class="btn-animated" onclick="app.login()">CONECTAR</button>
+                        <button type="button" class="btn-ghost" style="margin-top:10px; border-color:var(--accent-main); color:var(--accent-light);" onclick="app.openReg()">CREAR NUEVA CUENTA (REGISTRO)</button>
+                    </div>
+
+                    <!-- FORMULARIO NUEVO REGISTRO -->
+                    <div id="regBox" class="hidden">
+                        <h3 class="profile-auth-title">NUEVO REGISTRO — OFICIAL 4.2</h3>
+
+                        <div class="edit-avatar-wrap">
+                            <img id="regFotoPreview" src="/uploads/default.png" class="edit-avatar-preview" onclick="document.getElementById('regFoto').click()">
+                            <input type="file" id="regFoto" accept="image/*" class="hidden" onchange="app.handleAvatarSelect(this.files[0], 'reg')">
+                            <div class="avatar-btn-group">
+                                <button type="button" class="edit-avatar-btn" onclick="document.getElementById('regFoto').click()">ELEGIR FOTO</button>
+                                <button type="button" id="btnRecropReg" class="edit-avatar-btn hidden" onclick="app.reopenCropper('reg')">AJUSTAR ENCUADRE</button>
+                            </div>
+                        </div>
+
+                        <label class="edit-field-label" for="regNombre">NOMBRE COMPLETO</label>
+                        <input type="text" id="regNombre" class="edit-input" placeholder="Tu nombre completo">
+
+                        <label class="edit-field-label" for="regUser">APODO (@USUARIO)</label>
+                        <input type="text" id="regUser" class="edit-input" placeholder="Tu apodo único">
+
+                        <label class="edit-field-label" for="regCorreo">CORREO</label>
+                        <input type="email" id="regCorreo" class="edit-input" placeholder="correo@ejemplo.com">
+
+                        <label class="edit-field-label" for="regPass">CONTRASEÑA</label>
+                        <input type="password" id="regPass" class="edit-input" placeholder="Crea una contraseña">
+
+                        <label class="edit-field-label" for="regCumple">FECHA DE CUMPLEAÑOS</label>
+                        <input type="date" id="regCumple" class="edit-input">
+
+                        <div class="edit-actions-row">
+                            <button type="button" id="btnFinishReg" class="btn-animated" onclick="app.finishReg()">CREAR CUENTA</button>
+                            <button type="button" class="btn-ghost" onclick="app.closeReg()">YA TENGO CUENTA</button>
+                        </div>
+                    </div>
+
+                    <!-- BIENVENIDA TRAS REGISTRO -->
+                    <div id="welcomeBox" class="hidden" style="text-align:center;">
+                        <h3 class="profile-auth-title">BIENVENIDO</h3>
+                        <p id="welcomeMsg" style="font-size:1.55rem; margin:16px 0;"></p>
+                        <button type="button" class="btn-animated" onclick="app.login(true)">ENTRAR AHORA</button>
+                    </div>
+                </div>
+
+                <!-- ACCIONES DE USUARIO LOGUEADO (OCULTO EN MODO INVITADO) -->
+                <div id="loggedProfileActions" class="hidden" style="display:flex; flex-direction:column; gap:8px;">
+                    <button type="button" class="btn-animated" onclick="app.openEditProfile()">EDITAR PERFIL</button>
+
+                    <!-- CAMBIAR CONTRASEÑA EN MEDIO DE EDITAR PERFIL Y CERRAR SESIÓN -->
+                    <button type="button" id="btnToggleChangePass" class="btn-ghost" style="border-color:var(--accent-main); color:var(--text-main);" onclick="app.toggleChangePasswordBox()">CAMBIAR CONTRASEÑA</button>
+                    <div id="changePasswordBox" class="change-pass-box hidden">
+                        <div id="verifyOldPassStep">
+                            <label class="edit-field-label" for="oldPasswordInput">ESCRIBE TU ÚLTIMA CONTRASEÑA Y PRESIONA ENTER</label>
+                            <input type="password" id="oldPasswordInput" class="edit-input" style="margin-bottom:4px;" placeholder="Última contraseña..." autocomplete="current-password" onkeydown="if(event.key==='Enter'){event.preventDefault(); app.verifyCurrentPassword();}">
+                            <p id="oldPassErrorMsg" class="pass-feedback-msg pass-err hidden">La contraseña es incorrecta</p>
+                        </div>
+                        <div id="newPasswordStep" class="hidden">
+                            <label class="edit-field-label" for="newPasswordInput">ESCRIBE TU NUEVA CONTRASEÑA Y PRESIONA ENTER</label>
+                            <input type="password" id="newPasswordInput" class="edit-input" style="margin-bottom:4px;" placeholder="Nueva contraseña..." autocomplete="new-password" onkeydown="if(event.key==='Enter'){event.preventDefault(); app.submitNewPassword();}">
+                            <p id="newPassStatusMsg" class="pass-feedback-msg pass-ok hidden">Contraseña actualizada y guardada</p>
+                        </div>
+                    </div>
+
+                    <button type="button" id="btnSwitchAdminView" class="btn-ghost hidden" style="border-color:var(--accent-main); color:var(--accent-light);" onclick="app.toggleAdminUserView()">IR A PANEL DE ADMINISTRADOR</button>
+                    <button type="button" class="btn-animated" style="background:var(--danger);" onclick="app.logout('manual')">CERRAR SESIÓN</button>
+                </div>
+
+                <button type="button" class="btn-ghost" onclick="app.view('back')">REGRESAR AL MENÚ</button>
+            </div>
+        </div>
+
+        <div id="settingsEditView" class="edit-panel-box hidden">
+            <h2 class="edit-title">EDITAR PERFIL — OFICIAL 4.2</h2>
+
+            <div class="edit-avatar-wrap">
+                <img id="editFotoPreview" src="" class="edit-avatar-preview" onclick="document.getElementById('editFotoInput').click()">
+                <input type="file" id="editFotoInput" accept="image/*" class="hidden" onchange="app.handleAvatarSelect(this.files[0], 'edit')">
+                <div class="avatar-btn-group">
+                    <button type="button" class="edit-avatar-btn" onclick="document.getElementById('editFotoInput').click()">CAMBIAR FOTO</button>
+                    <button type="button" class="edit-avatar-btn" onclick="app.reopenCropper('edit')">AJUSTAR ENCUADRE</button>
+                </div>
+            </div>
+
+            <label class="edit-field-label" for="editNombre">NOMBRE</label>
+            <input type="text" id="editNombre" class="edit-input" placeholder="Tu nombre completo">
+
+            <label class="edit-field-label" for="editApodo">APODO (@USUARIO)</label>
+            <input type="text" id="editApodo" class="edit-input" placeholder="Tu apodo único">
+
+            <label class="edit-field-label" for="editCumple">FECHA DE CUMPLEAÑOS</label>
+            <input type="date" id="editCumple" class="edit-input">
+
+            <div class="edit-actions-row">
+                <button type="button" id="btnSaveProfile" class="btn-animated" onclick="app.saveProfile()">GUARDAR CAMBIOS</button>
+                <button type="button" class="btn-ghost" onclick="app.closeEditProfile()">CANCELAR</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL INTERACTIVO PARA REDIMENSIONAR Y MOVER FOTO DE PERFIL -->
+    <div id="avatarCropperModal" class="cropper-overlay hidden">
+        <div class="cropper-box">
+            <h3 style="color:var(--accent-light); font-size:1.45rem; letter-spacing:0.8px;">AJUSTAR FOTO DE PERFIL</h3>
+            <div id="cropperStage" class="cropper-stage">
+                <img id="cropperImg" src="" alt="Vista previa">
+                <div class="cropper-circle-mask"></div>
+            </div>
+            <p class="cropper-hint">Arrastra la imagen para moverla y usa el control o pellizca para acercar/alejar</p>
+            <div class="cropper-controls">
+                <button type="button" class="cropper-zoom-btn" onclick="app.stepCropZoom(-0.15)">−</button>
+                <input type="range" id="cropZoomSlider" class="cropper-slider" min="0.4" max="3.5" step="0.02" value="1" oninput="app.setCropZoom(this.value)">
+                <button type="button" class="cropper-zoom-btn" onclick="app.stepCropZoom(0.15)">+</button>
+                <button type="button" class="edit-avatar-btn" style="margin:0; color:#fff;" onclick="app.resetCropTransform()">CENTRAR</button>
+            </div>
+            <div class="edit-actions-row">
+                <button type="button" class="btn-animated" onclick="app.applyAvatarCrop()">APLICAR</button>
+                <button type="button" class="btn-ghost" style="color:#fff;" onclick="app.closeAvatarCropper()">CANCELAR</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PANEL ADMIN -->
+    <div id="adminView" class="admin-wrap hidden">
+        <div class="glass-panel" style="max-width:1250px; margin:auto;">
+            <div class="admin-top-bar">
+                <h2 style="color:var(--accent-light); font-size:1.6rem; letter-spacing:0.8px;">PANEL DE ADMINISTRACIÓN — OFICIAL 4.2</h2>
+                <button type="button" class="btn-ghost" style="width:auto; padding:10px 16px; margin:0; border-color:var(--accent-main); color:var(--accent-light);" onclick="app.openUserDashboardAsAdmin()">VER MENÚ DE USUARIO</button>
+            </div>
+
+            <select id="fileSel" onchange="app.loadCode()">
+                <option value="html">templates/index.html</option>
+                <option value="css_base">static/css/base.css</option>
+                <option value="css_layout">static/css/layout.css</option>
+                <option value="css_modules">static/css/modules.css</option>
+                <option value="js_core">static/js/core.js</option>
+                <option value="js_auth">static/js/auth.js</option>
+                <option value="js_audio">static/js/audio.js</option>
+                <option value="js_sections">static/js/sections.js</option>
+                <option value="js_admin">static/js/admin.js</option>
+                <option value="js_main">static/js/main.js</option>
+                <option value="py">servidor.py</option>
+                <option value="py_db">database.py</option>
+                <option value="py_helpers">helpers.py</option>
+                <option value="py_auth">routes/auth.py</option>
+                <option value="py_audio">routes/audio.py</option>
+                <option value="py_content">routes/content.py</option>
+                <option value="py_admin">routes/admin.py</option>
+                <option value="users">Usuarios Registrados</option>
+                <option value="audio">Gestor de Audio y Carpetas</option>
+                <option value="drive">Google Drive (Enlaces y Carpetas)</option>
+                <option value="about">Sobre Mí (Editar Bio)</option>
+                <option value="youtube">Mi Canal de YouTube (@korean-studio01)</option>
+                <option value="feedback">Comentarios y Sugerencias</option>
+            </select>
+
+            <div id="codeEditorContainer">
+                <textarea id="editor" spellcheck="false" style="width:100%; height:480px; background:var(--input-bg); color:var(--input-text); padding:16px; font-family:var(--font-mono);"></textarea>
+                <button class="btn-animated" onclick="app.save()">GUARDAR CAMBIOS</button>
+            </div>
+
+            <div id="usersListContainer" class="hidden">
+                <div class="admin-mgmt-bar">
+                    <div class="admin-stats">
+                        <div>TOTAL: <span id="statTotalUsers">0</span></div>
+                        <div>ADMINS: <span id="statTotalAdmins">0</span></div>
+                        <div>EN LÍNEA: <span id="statOnlineUsers" style="color:#00e676;">0</span></div>
+                        <div id="dbModeBadge" class="db-badge db-local">DB: CARGANDO</div>
+                    </div>
+                    <input type="text" id="userSearchInput" class="admin-search" placeholder="Buscar nombre, @usuario o correo..." oninput="app.renderUsers()">
+                </div>
+
+                <div style="overflow-x:auto; max-height:520px; -webkit-overflow-scrolling:touch;">
+                    <table class="users-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>FOTO</th>
+                                <th>NOMBRE</th>
+                                <th>APODO</th>
+                                <th>CORREO</th>
+                                <th>RANGO</th>
+                                <th>ESTADO / ACTIVIDAD</th>
+                                <th>VERSIÓN / CUMPLE</th>
+                                <th>ACCIONES</th>
+                            </tr>
+                        </thead>
+                        <tbody id="usersTableBody"></tbody>
+                    </table>
+                </div>
+                <button class="btn-animated" style="margin-top:15px;" onclick="app.loadUsers()">ACTUALIZAR LISTA</button>
+            </div>
+
+            <!-- CONTENEDORES COMPARTIDOS EN EL PANEL ADMIN -->
+            <div id="adminAudioContainer" class="hidden" style="margin-top:14px;"></div>
+            <div id="adminDriveContainer" class="hidden" style="margin-top:14px;"></div>
+            <div id="adminAboutContainer" class="hidden" style="margin-top:14px;"></div>
+            <div id="adminYoutubeContainer" class="hidden" style="margin-top:14px;"></div>
+            <div id="adminFeedbackContainer" class="hidden" style="margin-top:14px;"></div>
+        </div>
+    </div>
+
+    <!-- PANEL DE INICIO / MENÚ DE USUARIO (ICONOS ADAPTADOS A GOOGLE MATERIAL) -->
+    <div id="userPanelView" class="user-dashboard">
+        <aside id="userSidebar" class="user-sidebar">
+            <div class="sidebar-header">
+                <div class="sidebar-header-left">
+                    <span class="sidebar-title-text">MENÚ DE USUARIO</span>
+                    <span id="sidebarRolePill" class="sidebar-role-pill">INVITADO</span>
+                </div>
+                <div class="sidebar-ctrl-btns">
+                    <button type="button" id="btnExpandSidebar" class="btn-sidebar-ctrl" onclick="app.toggleWideSidebar()" title="Expandir menú completo">
+                        <svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11V3h-8l3.29 3.29-10 10L3 13v8h8l-3.29-3.29 10-10z"/></svg>
+                    </button>
+                    <button type="button" id="btnCollapseSidebar" class="btn-sidebar-ctrl" onclick="app.toggleCollapseSidebar()" title="Cerrar / Abrir expansión del menú">
+                        <svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Novedades / Nueva Versión (Google Material download) -->
+            <button id="navVersion" class="nav-item active" onclick="app.userTab('version')" title="Nueva Versión">
+                <span class="nav-left-wrap">
+                    <svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                    <span class="nav-label">NUEVA VERSIÓN</span>
+                </span>
+                <span class="nav-tag" style="color:#ff80d5;">OFICIAL 4.2</span>
+            </button>
+
+            <!-- Sobre Mí (Google Material account_circle) -->
+            <button id="navAbout" class="nav-item" onclick="app.userTab('about')" title="Sobre Mí">
+                <span class="nav-left-wrap">
+                    <svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-4.43-.82-6.14-2.88a9.947 9.947 0 0 1 12.28 0C16.43 19.18 14.03 20 12 20z"/></svg>
+                    <span class="nav-label">SOBRE MÍ</span>
+                </span>
+                <span class="nav-tag">INFO</span>
+            </button>
+
+            <!-- Mis Redes Sociales (Google Material public) -->
+            <button id="navSocials" class="nav-item" onclick="app.userTab('socials')" title="Mis Redes Sociales">
+                <span class="nav-left-wrap">
+                    <svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+                    <span class="nav-label">MIS REDES SOCIALES</span>
+                </span>
+                <span class="nav-tag" style="color:#ff7b7b;">REDES</span>
+            </button>
+
+            <!-- Mi Canal de YouTube (Google YouTube Play) -->
+            <button id="navYoutube" class="nav-item" onclick="app.userTab('youtube')" title="Mi Canal de YouTube">
+                <span class="nav-left-wrap">
+                    <svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.58 7.19a2.75 2.75 0 0 0-1.94-1.95C17.93 4.78 12 4.78 12 4.78s-5.93 0-7.64.46A2.75 2.75 0 0 0 2.42 7.2 28.7 28.7 0 0 0 2 12a28.7 28.7 0 0 0 .42 4.81 2.75 2.75 0 0 0 1.94 1.95c1.71.46 7.64.46 7.64.46s5.93 0 7.64-.46a2.75 2.75 0 0 0 1.94-1.95A28.7 28.7 0 0 0 22 12a28.7 28.7 0 0 0-.42-4.81zM10 15.15V8.85L15.45 12 10 15.15z"/></svg>
+                    <span class="nav-label">MI CANAL DE YOUTUBE</span>
+                </span>
+                <span class="nav-tag" style="color:#ff8a8a;">YT</span>
+            </button>
+
+            <!-- Google Drive (Google Drive Triangle) -->
+            <button id="navDrive" class="nav-item" onclick="app.userTab('drive')" title="Google Drive">
+                <span class="nav-left-wrap">
+                    <svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.71 3.5 1.15 15l3.43 6 6.55-11.5L7.71 3.5zm1.58 0 6.56 11.5h6.86L16.15 3.5H9.29zm5.98 12.5H2.15l3.43 6h13.12l3.43-6H15.27z"/></svg>
+                    <span class="nav-label">GOOGLE DRIVE</span>
+                </span>
+                <span class="nav-tag" style="color:#69f0ae;">DRIVE</span>
+            </button>
+
+            <!-- Notas (Google Material edit_note) -->
+            <button id="navNotes" class="nav-item" onclick="app.userTab('notes')" title="Notas">
+                <span class="nav-left-wrap">
+                    <svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h11v2H3v-2zm0-4h11v2H3V6zm0 8h7v2H3v-2zm15.01-1.13.71-.71a.996.996 0 0 1 1.41 0l.71.71c.39.39.39 1.02 0 1.41l-.71.71-2.12-2.12zm-.71.71-5.3 5.3V21h2.12l5.3-5.3-2.12-2.12z"/></svg>
+                    <span class="nav-label">NOTAS</span>
+                </span>
+                <span class="nav-tag">BLOC</span>
+            </button>
+
+            <!-- Imágenes Subidas (Google Material photo_library) -->
+            <button id="navImages" class="nav-item" onclick="app.userTab('images')" title="Imágenes Subidas">
+                <span class="nav-left-wrap">
+                    <svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16V4c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2zm-11-4 2.03 2.71L16 11l4 5H8l3-4zM2 6v14c0 1.1.9 2 2 2h14v-2H4V6H2z"/></svg>
+                    <span class="nav-label">IMÁGENES SUBIDAS</span>
+                </span>
+                <span class="nav-tag">GALERÍA</span>
+            </button>
+
+            <!-- Audio (Google Material library_music) -->
+            <button id="navAudio" class="nav-item" onclick="app.userTab('audio')" title="Audio">
+                <span class="nav-left-wrap">
+                    <svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 5h-3v5.5a2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1 2.5-2.5c.57 0 1.08.19 1.5.51V5h4v2zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6z"/></svg>
+                    <span class="nav-label">AUDIO</span>
+                </span>
+                <span class="nav-tag" style="color:#d7b8ff;">MÚSICA</span>
+            </button>
+
+            <!-- Comentarios y Sugerencias (Google Material forum) -->
+            <button id="navFeedback" class="nav-item" onclick="app.userTab('feedback')" title="Comentarios y Sugerencias">
+                <span class="nav-left-wrap">
+                    <svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
+                    <span class="nav-label">COMENTARIOS Y SUGERENCIAS</span>
+                </span>
+                <span class="nav-tag">FORO</span>
+            </button>
+
+            <!-- BARRA DESLIZABLE PARA REDIMENSIONAR EL MENÚ -->
+            <div id="sidebarResizer" class="sidebar-resizer" title="Arrastra para deslizar o expandir el menú"></div>
+        </aside>
+
+        <main class="user-main-area">
+            <!-- 1. SECCIÓN NUEVA VERSIÓN (OFICIAL 4.2 EN MAGENTA) -->
+            <section id="userSecVersion" class="glass-panel section-card">
+                <div class="version-banner ver-official-minor">
+                    <h3>JOSHI ARCHIVE — OFICIAL 4.2</h3>
+                    <p>Actualización Oficial 4.2: carpetas de música unificadas como Google Drive con animación de color por carpeta, iconos adaptados a Google Material, reproductor y Drive 100% adaptables en teléfono, encabezados destacados con icono en cada sección y etiqueta Artista del álbum (ALBUMARTIST)</p>
+                </div>
+                <div id="changelogList" class="changelog-list">
+                    <div class="changelog-item ver-official-minor" data-version="OFICIAL 4.2">
+                        <div class="changelog-header">
+                            <h4>ACTUALIZACIÓN OFICIAL 4.2 — CARPETAS ANIMADAS EN MÚSICA Y DRIVE, ALBUMARTIST E INTERFAZ ADAPTADA</h4>
+                            <span class="ver-pill">OFICIAL 4.2</span>
+                        </div>
+                        <p>Se unifica el diseño de carpetas en Música y Google Drive con animación fluida según el color elegido para cada carpeta, se adaptan todos los iconos al estilo Google Material, se añade el encabezado destacado con icono en todas las secciones, se corrige el ajuste adaptable en teléfono para las carpetas de Drive y el reproductor de audio, y se agrega el campo Artista del álbum (ALBUMARTIST) en el editor de etiquetas.</p>
+                    </div>
+                    <div class="changelog-item ver-official-minor" data-version="OFICIAL 4.1">
+                        <div class="changelog-header">
+                            <h4>ACTUALIZACIÓN OFICIAL 4.1 — REPRODUCTOR PERSONALIZADO, CAMBIO DE CONTRASEÑA Y ENLACE OFICIAL DE X</h4>
+                            <span class="ver-pill">OFICIAL 4.1</span>
+                        </div>
+                        <p>Se reemplaza el reproductor nativo del navegador por un reproductor personalizado acorde a la interfaz sin opción de descarga en el reproductor, se añade el cambio de contraseña con verificación previa al presionar Enter entre Editar Perfil y Cerrar Sesión, se limpian los accesos duplicados del perfil, se actualiza el enlace oficial de X a @koreanstudio001 y se identifican en color magenta las versiones Oficiales con punto decimal (.1, .2, etc.).</p>
+                    </div>
+                    <div class="changelog-item ver-official" data-version="OFICIAL 4">
+                        <div class="changelog-header">
+                            <h4>LANZAMIENTO OFICIAL 4 — GOOGLE DRIVE, SEGURIDAD DE CUENTA Y MENÚ LATERAL EN TELÉFONO</h4>
+                            <span class="ver-pill">OFICIAL 4</span>
+                        </div>
+                        <p>Se incorpora la nueva sección Google Drive debajo de Mi Canal de YouTube (gestionada exclusivamente por el administrador y adaptada automáticamente según el nombre de cada carpeta). Además, ahora es necesario iniciar sesión para descargar pistas de audio y crear notas personales, se unifica la tipografía entre computadora y teléfono, y el menú de usuario en teléfonos se mantiene en el costado izquierdo de forma adaptativa.</p>
+                    </div>
+                    <div class="changelog-item ver-dev" data-version="DEV B4A">
+                        <div class="changelog-header">
+                            <h4>ICONOS VECTORIALES, REFINAMIENTO VISUAL Y ESTABILIDAD DE INTERFAZ</h4>
+                            <span class="ver-pill">DEV B4A</span>
+                        </div>
+                        <p>Migración a iconos vectoriales limpios en el menú lateral y controles de interfaz previa al lanzamiento de Oficial 4.</p>
+                    </div>
+                    <div class="changelog-item ver-beta" data-version="BETA 4">
+                        <div class="changelog-header">
+                            <h4>MODO INVITADO AL INICIO, PERFIL UNIFICADO, TEMAS Y MENÚ EXPANDIBLE</h4>
+                            <span class="ver-pill">BETA 4</span>
+                        </div>
+                        <p>El panel de menú inicia directamente en modo invitado y traslada el inicio de sesión y registro al menú de Perfil. Incluye selector de tema Blanco, Oscuro y Adaptativo, sección Mis Redes Sociales (BandLab y X) entre Sobre Mí y Mi Canal de YouTube, y barra lateral deslizable/expandible que adapta automáticamente el área principal.</p>
+                    </div>
+                    <div class="changelog-item ver-lilac" data-version="BETA 261412.2">
+                        <div class="changelog-header">
+                            <h4>METADATOS DE DISCO/PISTA/PRODUCTOR, YOUTUBE EN VIVO Y COMENTARIOS</h4>
+                            <span class="ver-pill">BETA 261412.2</span>
+                        </div>
+                        <p>Se actualiza el icono por defecto de portada a símbolo de audio, se añaden etiquetas de N° de disco, N° de canción y productor con ordenamiento automático y número visible al costado izquierdo, además de las secciones Sobre Mí, Mi Canal de YouTube (@korean-studio01) y Comentarios y Sugerencias con respuestas individuales del administrador.</p>
+                    </div>
+                    <div class="changelog-item ver-lilac" data-version="BETA 261412.1">
+                        <div class="changelog-header">
+                            <h4>JOSHI ARCHIVE, BIBLIOTECA DE AUDIO COMPARTIDA Y SOPORTE DE HASTA 100 MB</h4>
+                            <span class="ver-pill">BETA 261412.1</span>
+                        </div>
+                        <p>La plataforma pasa a llamarse Joshi Archive con interfaz en color rojo, soporta pistas de hasta 100 MB mediante Cloudinary y comparte los audios y carpetas subidos por el administrador con todos los usuarios antiguos y nuevos para reproducir.</p>
+                    </div>
+                    <div class="changelog-item ver-lilac" data-version="BETA 261412">
+                        <div class="changelog-header">
+                            <h4>GESTOR DE AUDIO, PORTADAS, ETIQUETAS EDITABLES Y CARPETAS DE COLORES</h4>
+                            <span class="ver-pill">BETA 261412</span>
+                        </div>
+                        <p>Se sustituye el módulo de matemáticas por el nuevo gestor de audio: sube pistas con portada visible, reprodúcelas, edita sus etiquetas y organízalas en carpetas personalizadas con nombre y color.</p>
+                    </div>
+                    <div class="changelog-item ver-official" data-version="OFICIAL 2">
+                        <div class="changelog-header">
+                            <h4>LANZAMIENTO OFICIAL 2 — MÓVIL, EDITOR DE AVATAR Y SESIÓN PERSISTENTE</h4>
+                            <span class="ver-pill">OFICIAL 2</span>
+                        </div>
+                        <p>Interfaz completamente adaptable a teléfonos, editor interactivo para mover y redimensionar la foto de perfil al crear o editar cuenta, clasificación por colores de versiones y sesión persistente que no se cierra al refrescar (cierre automático tras 10 minutos de inactividad).</p>
+                    </div>
+                    <div class="changelog-item ver-subbeta" data-version="BETA 3.1">
+                        <div class="changelog-header">
+                            <h4>SECCIÓN IMÁGENES SUBIDAS E HISTORIAL DE VERSIONES</h4>
+                            <span class="ver-pill">BETA 3.1</span>
+                        </div>
+                        <p>Se añadió la sección Imágenes Subidas con botón central para subir imágenes a tu galería personal en la nube, además de conservar en esta lista todas las actualizaciones anteriores.</p>
+                    </div>
+                    <div class="changelog-item ver-beta" data-version="BETA 3">
+                        <div class="changelog-header">
+                            <h4>REGISTRO UNIFICADO Y EDITOR DE PERFIL</h4>
+                            <span class="ver-pill">BETA 3</span>
+                        </div>
+                        <p>Crea tu cuenta con foto, apodo y cumpleaños en un solo panel, o toca tu foto en ajustes y presiona EDITAR PERFIL para actualizarlos.</p>
+                    </div>
+                    <div class="changelog-item ver-subbeta" data-version="BETA 2.2">
+                        <div class="changelog-header">
+                            <h4>PERFILES PERSONALIZADOS EN TURSO CLOUD</h4>
+                            <span class="ver-pill">BETA 2.2</span>
+                        </div>
+                        <p>Almacenamiento permanente de foto de perfil, nombre, apodo (@usuario) y fecha de cumpleaños tanto para usuarios como para administradores.</p>
+                    </div>
+                    <div class="changelog-item ver-subbeta" data-version="BETA 2.11">
+                        <div class="changelog-header">
+                            <h4>MENÚ LATERAL MODULAR Y BLOC DE NOTAS</h4>
+                            <span class="ver-pill">BETA 2.11</span>
+                        </div>
+                        <p>Acceso directo desde el costado izquierdo entre novedades del sistema y bloc de notas personal.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. SECCIÓN SOBRE MÍ -->
+            <section id="userSecAbout" class="glass-panel section-card hidden">
+                <div id="sharedAboutWorkspace">
+                    <div class="section-hero-banner">
+                        <div class="section-hero-left">
+                            <div class="section-hero-icon-badge">
+                                <svg class="g-ico-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-4.43-.82-6.14-2.88a9.947 9.947 0 0 1 12.28 0C16.43 19.18 14.03 20 12 20z"/></svg>
+                            </div>
+                            <div class="section-hero-text">
+                                <h3>SOBRE MÍ</h3>
+                                <p>Información oficial, presentación y detalles del creador de Joshi Archive</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="aboutMeContent" class="about-blank-box"></div>
+                    <div id="aboutAdminEditorBox" class="hidden" style="margin-top:16px;">
+                        <label class="edit-field-label" for="aboutAdminTextarea">EDITAR CONTENIDO DE "SOBRE MÍ" (OPCIONAL — DEJA VACÍO PARA MANTENER EN BLANCO)</label>
+                        <textarea id="aboutAdminTextarea" class="note-input" rows="5" placeholder="Escribe aquí la información de Sobre Mí o déjalo en blanco..."></textarea>
+                        <button type="button" id="btnSaveAbout" class="btn-animated" onclick="app.saveAboutMe()">GUARDAR SOBRE MÍ</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. SECCIÓN MIS REDES SOCIALES (BANDLAB EN ROJO Y X EN NEGRO/BLANCO) -->
+            <section id="userSecSocials" class="glass-panel section-card hidden">
+                <div class="section-hero-banner">
+                    <div class="section-hero-left">
+                        <div class="section-hero-icon-badge">
+                            <svg class="g-ico-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+                        </div>
+                        <div class="section-hero-text">
+                            <h3>MIS REDES SOCIALES</h3>
+                            <p>Enlaces directos a mis perfiles musicales y cuentas oficiales</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="socials-grid">
+                    <a href="https://www.bandlab.com/loverckun" target="_blank" rel="noopener noreferrer" class="social-card social-card-bandlab">
+                        <div class="social-card-top">
+                            <div class="social-logo-badge-bandlab">
+                                <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                    <rect x="2" y="9" width="3" height="6" rx="1.5"/>
+                                    <rect x="7" y="5" width="3" height="14" rx="1.5"/>
+                                    <rect x="12" y="2" width="3" height="20" rx="1.5"/>
+                                    <rect x="17" y="7" width="3" height="10" rx="1.5"/>
+                                </svg>
+                            </div>
+                            <div style="min-width:0; flex:1;">
+                                <div class="social-card-title">BANDLAB</div>
+                                <div class="social-card-handle">@loverckun • bandlab.com/loverckun</div>
+                            </div>
+                        </div>
+                        <p class="social-card-desc">Escucha mis producciones, pistas, proyectos musicales y colaboraciones oficiales en BandLab.</p>
+                        <span class="btn-social-bandlab">ABRIR BANDLAB ↗</span>
+                    </a>
+
+                    <a href="https://x.com/koreanstudio001" target="_blank" rel="noopener noreferrer" class="social-card social-card-x">
+                        <div class="social-card-top">
+                            <div class="social-logo-badge-x">
+                                <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+                                </svg>
+                            </div>
+                            <div style="min-width:0; flex:1;">
+                                <div class="social-card-title">X</div>
+                                <div class="social-card-handle">@koreanstudio001 • x.com/koreanstudio001</div>
+                            </div>
+                        </div>
+                        <p class="social-card-desc">Sigue mis publicaciones, avisos de lanzamientos y novedades directamente en X.</p>
+                        <span class="btn-social-x">ABRIR X ↗</span>
+                    </a>
+                </div>
+            </section>
+
+            <!-- 4. SECCIÓN MI CANAL DE YOUTUBE (@korean-studio01) -->
+            <section id="userSecYoutube" class="glass-panel section-card hidden">
+                <div id="sharedYoutubeWorkspace">
+                    <div class="section-hero-banner hero-youtube">
+                        <div class="section-hero-left">
+                            <div class="section-hero-icon-badge">
+                                <svg class="g-ico-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.58 7.19a2.75 2.75 0 0 0-1.94-1.95C17.93 4.78 12 4.78 12 4.78s-5.93 0-7.64.46A2.75 2.75 0 0 0 2.42 7.2 28.7 28.7 0 0 0 2 12a28.7 28.7 0 0 0 .42 4.81 2.75 2.75 0 0 0 1.94 1.95c1.71.46 7.64.46 7.64.46s5.93 0 7.64-.46a2.75 2.75 0 0 0 1.94-1.95A28.7 28.7 0 0 0 22 12a28.7 28.7 0 0 0-.42-4.81zM10 15.15V8.85L15.45 12 10 15.15z"/></svg>
+                            </div>
+                            <div class="section-hero-text">
+                                <h3>MI CANAL DE YOUTUBE — @KOREAN-STUDIO01</h3>
+                                <p>Cada video nuevo subido al canal aparece automáticamente aquí</p>
+                            </div>
+                        </div>
+                        <div class="hero-actions-wrap">
+                            <button type="button" class="btn-yt-refresh" onclick="app.loadYoutubeFeed(true)">
+                                <svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                                <span>ACTUALIZAR</span>
+                            </button>
+                            <a href="https://www.youtube.com/@korean-studio01" target="_blank" rel="noopener noreferrer" class="btn-yt-sub">ABRIR CANAL EN YOUTUBE</a>
+                        </div>
+                    </div>
+                    <div id="youtubeVideosContainer">
+                        <p class="images-empty-msg">Cargando últimos videos de @korean-studio01...</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 5. SECCIÓN GOOGLE DRIVE (CON TRIÁNGULO VERDE Y CARPETAS ANIMADAS ADAPTABLES) -->
+            <section id="userSecDrive" class="glass-panel section-card hidden">
+                <div id="sharedDriveWorkspace">
+                    <div class="section-hero-banner hero-drive">
+                        <div class="section-hero-left">
+                            <div class="section-hero-icon-badge">
+                                <svg class="g-ico-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.71 3.5 1.15 15l3.43 6 6.55-11.5L7.71 3.5zm1.58 0 6.56 11.5h6.86L16.15 3.5H9.29zm5.98 12.5H2.15l3.43 6h13.12l3.43-6H15.27z"/></svg>
+                            </div>
+                            <div class="section-hero-text">
+                                <h3>GOOGLE DRIVE — CARPETAS Y ENLACES</h3>
+                                <p>Enlaces oficiales organizados y adaptados automáticamente según el nombre y color de cada carpeta</p>
+                            </div>
+                        </div>
+                        <div class="hero-actions-wrap">
+                            <button type="button" id="btnAddDriveLink" class="btn-drive-add hidden" onclick="app.openDriveLinkModal()">
+                                <svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z"/></svg>
+                                <span>AGREGAR LINK DE DRIVE</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- BARRA ADAPTATIVA DE CARPETAS DE GOOGLE DRIVE -->
+                    <div class="folders-bar-wrap">
+                        <div class="folders-bar-header">
+                            <span>CARPETAS DE GOOGLE DRIVE</span>
+                            <span id="driveCountBadge">0 enlaces</span>
+                        </div>
+                        <div id="driveFoldersBar" class="folders-chips"></div>
+                    </div>
+
+                    <!-- CONTENEDOR ADAPTATIVO AGRUPADO POR NOMBRE DE CARPETA -->
+                    <div id="driveLinksContainer" class="drive-folder-groups">
+                        <p class="images-empty-msg">Cargando enlaces de Google Drive...</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 6. SECCIÓN NOTAS (CON ENCABEZADO DESTACADO + REQUIERE INICIAR SESIÓN) -->
+            <section id="userSecNotes" class="glass-panel section-card hidden">
+                <div class="section-hero-banner">
+                    <div class="section-hero-left">
+                        <div class="section-hero-icon-badge">
+                            <svg class="g-ico-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h11v2H3v-2zm0-4h11v2H3V6zm0 8h7v2H3v-2zm15.01-1.13.71-.71a.996.996 0 0 1 1.41 0l.71.71c.39.39.39 1.02 0 1.41l-.71.71-2.12-2.12zm-.71.71-5.3 5.3V21h2.12l5.3-5.3-2.12-2.12z"/></svg>
+                        </div>
+                        <div class="section-hero-text">
+                            <h3>BLOC DE NOTAS</h3>
+                            <p>Crea, organiza y guarda tus apuntes o recordatorios personales</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="notesGuestLock" class="upload-center-box hidden">
+                    <p class="images-empty-msg" style="padding:12px;">Inicia sesión o regístrate desde tu Perfil para crear, guardar y consultar tus notas personales.</p>
+                    <button type="button" class="btn-animated btn-upload-center" onclick="app.view('settings')">IR A PERFIL / INICIAR SESIÓN</button>
+                </div>
+
+                <div id="notesUserWorkspace">
+                    <input type="text" id="noteTitle" class="note-input" placeholder="Título de la nota...">
+                    <textarea id="noteBody" class="note-input" rows="4" placeholder="Escribe tus apuntes aquí..."></textarea>
+                    <button class="btn-animated" onclick="app.saveNote()">GUARDAR NOTA</button>
+                    <div id="notesList" class="notes-grid"></div>
+                </div>
+            </section>
+
+            <!-- 7. SECCIÓN IMÁGENES SUBIDAS (CON ENCABEZADO DESTACADO + REQUIERE INICIAR SESIÓN) -->
+            <section id="userSecImages" class="glass-panel section-card hidden">
+                <div class="section-hero-banner">
+                    <div class="section-hero-left">
+                        <div class="section-hero-icon-badge">
+                            <svg class="g-ico-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16V4c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2zm-11-4 2.03 2.71L16 11l4 5H8l3-4zM2 6v14c0 1.1.9 2 2 2h14v-2H4V6H2z"/></svg>
+                        </div>
+                        <div class="section-hero-text">
+                            <h3>IMÁGENES SUBIDAS</h3>
+                            <p>Tu galería personal de imágenes y capturas almacenadas en la nube</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="imagesGuestLock" class="upload-center-box hidden">
+                    <p class="images-empty-msg" style="padding:12px;">Inicia sesión o regístrate desde tu Perfil para subir y ver tu galería personal de imágenes.</p>
+                    <button type="button" class="btn-animated btn-upload-center" onclick="app.view('settings')">IR A PERFIL / INICIAR SESIÓN</button>
+                </div>
+
+                <div id="imagesUserWorkspace">
+                    <div class="upload-center-box">
+                        <div class="upload-center-icon" onclick="document.getElementById('galleryImageInput').click()" title="Subir imagen">
+                            <svg class="g-ico-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7v2.99s-1.99.01-2 0V7h-3s.01-1.99 0-2h3V2h2v3h3v2h-3zm-3 4V8h-3V5H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-8h-3zM5 19l3-4 2 3 3-4 4 5H5z"/></svg>
+                        </div>
+                        <input type="text" id="galleryImageTitle" class="upload-center-title-input" placeholder="Título de la imagen (opcional)...">
+                        <input type="file" id="galleryImageInput" accept="image/*" class="hidden" onchange="app.uploadGalleryImage(this.files[0])">
+                        <button id="btnUploadGalleryImg" type="button" class="btn-animated btn-upload-center" onclick="document.getElementById('galleryImageInput').click()">SUBIR IMAGEN</button>
+                    </div>
+
+                    <div id="imagesGalleryPanel" class="images-gallery-panel">
+                        <p class="images-empty-msg">Sube una imagen para poder verlo</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 8. SECCIÓN AUDIO (ENCABEZADO DESTACADO + CARPETAS IGUAL QUE DRIVE CON ANIMACIÓN DE COLOR + REPRODUCTOR ADAPTADO) -->
+            <section id="userSecAudio" class="glass-panel section-card hidden">
+                <div id="sharedAudioWorkspace">
+                    <div class="section-hero-banner hero-audio">
+                        <div class="section-hero-left">
+                            <div class="section-hero-icon-badge">
+                                <svg class="g-ico-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 5h-3v5.5a2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1 2.5-2.5c.57 0 1.08.19 1.5.51V5h4v2zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6z"/></svg>
+                            </div>
+                            <div class="section-hero-text">
+                                <h3>AUDIO Y CARPETAS</h3>
+                                <p>Pistas musicales organizadas por carpetas, discos y etiquetas completas</p>
+                            </div>
+                        </div>
+                        <div id="audioAdminTopActions" class="hero-actions-wrap hidden">
+                            <button type="button" class="btn-lilac" onclick="app.openAudioUploadModal()">
+                                <svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>
+                                <span>SUBIR AUDIO</span>
+                            </button>
+                            <button type="button" class="btn-secondary-box" onclick="app.openFolderModal()">
+                                <svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z"/></svg>
+                                <span>NUEVA CARPETA</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- BARRA DE CARPETAS CON COLOR Y ANIMACIÓN -->
+                    <div class="folders-bar-wrap">
+                        <div class="folders-bar-header">
+                            <span>CARPETAS DE AUDIO</span>
+                            <span id="audioCountBadge">0 pistas</span>
+                        </div>
+                        <div id="audioFoldersBar" class="folders-chips"></div>
+                    </div>
+
+                    <!-- REPRODUCTOR ACTIVO PERSONALIZADO Y ADAPTABLE A TELÉFONO -->
+                    <div id="nowPlayingBar" class="now-playing-bar hidden">
+                        <div class="now-playing-top">
+                            <img id="npCover" src="" class="now-playing-cover" alt="Portada">
+                            <div class="now-playing-info">
+                                <div id="npTitle" class="now-playing-title">Selecciona un audio</div>
+                                <div id="npSub" class="now-playing-sub">Artista • Álbum</div>
+                            </div>
+                        </div>
+                        <audio id="mainAudioPlayer" preload="metadata"></audio>
+                        <div id="customAudioControls" class="custom-audio-controls">
+                            <div class="np-progress-row">
+                                <span id="npCurrentTime" class="np-time-text">0:00</span>
+                                <div id="npProgressTrack" class="np-progress-track">
+                                    <div id="npProgressFill" class="np-progress-fill"></div>
+                                    <div id="npProgressThumb" class="np-progress-thumb"></div>
+                                </div>
+                                <span id="npTotalTime" class="np-time-text">0:00</span>
+                            </div>
+                            <div class="np-transport-row">
+                                <button type="button" class="btn-np-skip" onclick="app.seekCustomAudioOffset(-10)" title="Retroceder 10s">
+                                    <svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z"/></svg>
+                                    <span>10s</span>
+                                </button>
+                                <button type="button" id="btnCustomPlayPause" class="btn-np-play" onclick="app.toggleCustomAudioPlay()" title="Reproducir / Pausar">
+                                    <svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                                </button>
+                                <button type="button" class="btn-np-skip" onclick="app.seekCustomAudioOffset(10)" title="Adelantar 10s">
+                                    <span>10s</span>
+                                    <svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg>
+                                </button>
+                                <button type="button" id="btnCustomMute" class="btn-np-mute" onclick="app.toggleCustomAudioMute()" title="Silenciar / Activar sonido">
+                                    <svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+                                    <span>VOL</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- LISTA AGRUPADA POR CARPETAS IGUAL QUE GOOGLE DRIVE -->
+                    <div id="audiosListContainer" class="audio-folder-groups">
+                        <p class="images-empty-msg">Cargando biblioteca de audio...</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 9. SECCIÓN COMENTARIOS Y SUGERENCIAS (CON ENCABEZADO DESTACADO) -->
+            <section id="userSecFeedback" class="glass-panel section-card hidden">
+                <div id="sharedFeedbackWorkspace">
+                    <div class="section-hero-banner">
+                        <div class="section-hero-left">
+                            <div class="section-hero-icon-badge">
+                                <svg class="g-ico-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
+                            </div>
+                            <div class="section-hero-text">
+                                <h3>COMENTARIOS Y SUGERENCIAS</h3>
+                                <p>Comparte tus ideas, peticiones de canciones o mejoras con la comunidad</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="feedback-form-box">
+                        <div id="feedbackGuestPrompt" class="guest-lock-banner hidden">
+                            <p>Estás navegando en modo invitado. Inicia sesión desde tu Perfil para publicar comentarios o sugerencias.</p>
+                            <button type="button" class="btn-animated" style="max-width:290px;" onclick="app.view('settings')">INICIAR SESIÓN / REGISTRARSE</button>
+                        </div>
+
+                        <div id="feedbackAuthForm">
+                            <label class="edit-field-label" for="feedbackCategory">TIPO DE MENSAJE</label>
+                            <select id="feedbackCategory" class="edit-input">
+                                <option value="Sugerencia">Sugerencia (nueva canción, carpeta o mejora)</option>
+                                <option value="Comentario">Comentario general</option>
+                            </select>
+
+                            <label class="edit-field-label" for="feedbackMessageInput">TU COMENTARIO O SUGERENCIA</label>
+                            <textarea id="feedbackMessageInput" class="note-input" rows="3" placeholder="Escribe aquí tu comentario o sugerencia..."></textarea>
+                            <button id="btnSendFeedback" type="button" class="btn-animated" onclick="app.submitFeedback()">PUBLICAR COMENTARIO</button>
+                        </div>
+                    </div>
+
+                    <div id="feedbackListContainer" class="feedback-list">
+                        <p class="images-empty-msg">Cargando comentarios y sugerencias...</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- MODAL AGREGAR / EDITAR LINK DE GOOGLE DRIVE (SOLO ADMIN) -->
+    <div id="driveLinkModal" class="settings-overlay hidden">
+        <div class="edit-panel-box" style="border-color:#00e676;">
+            <h2 id="driveLinkModalTitle" class="edit-title" style="color:#00e676;">AGREGAR LINK DE GOOGLE DRIVE</h2>
+            <input type="hidden" id="editDriveLinkId">
+
+            <label class="edit-field-label" for="driveFolderNameInput">NOMBRE DE LA CARPETA (EL LINK SE ADAPTA A ESTA CARPETA)</label>
+            <input type="text" id="driveFolderNameInput" list="driveFolderSuggestions" class="edit-input" placeholder="Ej. Álbumes FLAC, Proyectos, Recursos..." oninput="app.syncDriveFolderColorFromName(this.value)">
+            <datalist id="driveFolderSuggestions"></datalist>
+
+            <label class="edit-field-label">COLOR DE CARPETA</label>
+            <div class="color-swatches" id="driveColorSwatches">
+                <button type="button" class="color-swatch selected" data-color="#00e676" style="background:#00e676;" onclick="app.pickDriveColor('#00e676')"></button>
+                <button type="button" class="color-swatch" data-color="#2d5bff" style="background:#2d5bff;" onclick="app.pickDriveColor('#2d5bff')"></button>
+                <button type="button" class="color-swatch" data-color="#ff3b3b" style="background:#ff3b3b;" onclick="app.pickDriveColor('#ff3b3b')"></button>
+                <button type="button" class="color-swatch" data-color="#b388ff" style="background:#b388ff;" onclick="app.pickDriveColor('#b388ff')"></button>
+                <button type="button" class="color-swatch" data-color="#ffab00" style="background:#ffab00;" onclick="app.pickDriveColor('#ffab00')"></button>
+                <button type="button" class="color-swatch" data-color="#00e5ff" style="background:#00e5ff;" onclick="app.pickDriveColor('#00e5ff')"></button>
+                <button type="button" class="color-swatch" data-color="#ff4081" style="background:#ff4081;" onclick="app.pickDriveColor('#ff4081')"></button>
+                <input type="color" id="driveColorCustom" class="color-native-input" value="#00e676" oninput="app.pickDriveColor(this.value)">
+            </div>
+
+            <label class="edit-field-label" for="driveTitleInput">TÍTULO DEL ENLACE</label>
+            <input type="text" id="driveTitleInput" class="edit-input" placeholder="Ej. Carpeta Oficial / Pistas en Alta Calidad">
+
+            <label class="edit-field-label" for="driveUrlInput">ENLACE DE GOOGLE DRIVE (URL)</label>
+            <input type="url" id="driveUrlInput" class="edit-input" placeholder="https://drive.google.com/drive/folders/...">
+
+            <label class="edit-field-label" for="driveDescInput">DESCRIPCIÓN (OPCIONAL)</label>
+            <input type="text" id="driveDescInput" class="edit-input" placeholder="Contenido o detalles de esta carpeta/archivo...">
+
+            <div class="edit-actions-row">
+                <button type="button" id="btnSaveDriveLink" class="btn-drive-add" style="flex:1; justify-content:center; padding:14px;" onclick="app.saveDriveLink()">GUARDAR LINK</button>
+                <button type="button" class="btn-ghost" onclick="app.closeDriveLinkModal()">CANCELAR</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL CREAR / EDITAR CARPETA DE AUDIO (SOLO ADMIN) -->
+    <div id="folderModal" class="settings-overlay hidden">
+        <div class="edit-panel-box" style="border-color:var(--lilac-main);">
+            <h2 id="folderModalTitle" class="edit-title" style="color:var(--lilac-main);">NUEVA CARPETA DE AUDIO</h2>
+            <input type="hidden" id="editFolderId">
+
+            <label class="edit-field-label" for="folderNameInput">NOMBRE DE LA CARPETA</label>
+            <input type="text" id="folderNameInput" class="edit-input" placeholder="Ej. Favoritas, Instrumental, Clases...">
+
+            <label class="edit-field-label">COLOR DE LA CARPETA</label>
+            <div class="color-swatches" id="folderColorSwatches">
+                <button type="button" class="color-swatch selected" data-color="#b388ff" style="background:#b388ff;" onclick="app.pickFolderColor('#b388ff')"></button>
+                <button type="button" class="color-swatch" data-color="#2d5bff" style="background:#2d5bff;" onclick="app.pickFolderColor('#2d5bff')"></button>
+                <button type="button" class="color-swatch" data-color="#ff3b3b" style="background:#ff3b3b;" onclick="app.pickFolderColor('#ff3b3b')"></button>
+                <button type="button" class="color-swatch" data-color="#00e676" style="background:#00e676;" onclick="app.pickFolderColor('#00e676')"></button>
+                <button type="button" class="color-swatch" data-color="#ffab00" style="background:#ffab00;" onclick="app.pickFolderColor('#ffab00')"></button>
+                <button type="button" class="color-swatch" data-color="#ff4081" style="background:#ff4081;" onclick="app.pickFolderColor('#ff4081')"></button>
+                <button type="button" class="color-swatch" data-color="#00e5ff" style="background:#00e5ff;" onclick="app.pickFolderColor('#00e5ff')"></button>
+                <input type="color" id="folderColorCustom" class="color-native-input" value="#b388ff" oninput="app.pickFolderColor(this.value)">
+            </div>
+
+            <div class="edit-actions-row">
+                <button type="button" class="btn-lilac" onclick="app.saveFolder()">GUARDAR CARPETA</button>
+                <button type="button" id="btnDeleteFolder" class="btn-animated hidden" style="background:var(--danger);" onclick="app.deleteFolder()">ELIMINAR</button>
+                <button type="button" class="btn-ghost" onclick="app.closeFolderModal()">CANCELAR</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL SUBIR / EDITAR ETIQUETAS Y PORTADA DE AUDIO (SOLO ADMIN — INCLUYE ARTISTA DEL ÁLBUM / ALBUMARTIST) -->
+    <div id="audioModal" class="settings-overlay hidden">
+        <div class="edit-panel-box" style="border-color:var(--lilac-main);">
+            <h2 id="audioModalTitle" class="edit-title" style="color:var(--lilac-main);">SUBIR AUDIO</h2>
+            <input type="hidden" id="editAudioId">
+
+            <div class="edit-avatar-wrap">
+                <img id="audioCoverPreview" src="" class="cover-editor-preview" onclick="document.getElementById('audioCoverInput').click()" title="Cambiar portada">
+                <input type="file" id="audioCoverInput" accept="image/*" class="hidden" onchange="app.handleAudioCoverSelect(this.files[0])">
+                <div class="avatar-btn-group">
+                    <button type="button" class="edit-avatar-btn" style="border-color:var(--lilac-main);" onclick="document.getElementById('audioCoverInput').click()">ELEGIR PORTADA</button>
+                    <button type="button" class="edit-avatar-btn" style="border-color:#555;" onclick="app.clearAudioCover()">SIN PORTADA</button>
+                </div>
+            </div>
+
+            <div id="audioFileSelectGroup">
+                <label class="edit-field-label" for="audioFileInput">ARCHIVO DE AUDIO (MP3, FLAC, WAV, OGG, M4A — MÁX. 100 MB)</label>
+                <input type="file" id="audioFileInput" accept="audio/*" class="edit-input" onchange="app.handleAudioFilePicked(this.files[0])">
+            </div>
+
+            <label class="edit-field-label" for="audioFolderSelect">CARPETA ASIGNADA</label>
+            <select id="audioFolderSelect" class="edit-input"></select>
+
+            <div style="display:flex; gap:10px;">
+                <div style="flex:1;">
+                    <label class="edit-field-label" for="audioTagDisco">N° DISCO</label>
+                    <input type="number" min="1" id="audioTagDisco" class="edit-input" placeholder="1">
+                </div>
+                <div style="flex:1;">
+                    <label class="edit-field-label" for="audioTagPista">N° CANCIÓN</label>
+                    <input type="number" min="1" id="audioTagPista" class="edit-input" placeholder="1">
+                </div>
+            </div>
+
+            <label class="edit-field-label" for="audioTagTitulo">TÍTULO</label>
+            <input type="text" id="audioTagTitulo" class="edit-input" placeholder="Nombre de la canción o audio">
+
+            <label class="edit-field-label" for="audioTagArtista">ARTISTA</label>
+            <input type="text" id="audioTagArtista" class="edit-input" placeholder="Nombre del artista">
+
+            <label class="edit-field-label" for="audioTagAlbumArtist">ARTISTA DEL ÁLBUM (ALBUMARTIST)</label>
+            <input type="text" id="audioTagAlbumArtist" class="edit-input" placeholder="Artista del álbum (etiqueta ALBUMARTIST)">
+
+            <label class="edit-field-label" for="audioTagProductor">PRODUCTOR</label>
+            <input type="text" id="audioTagProductor" class="edit-input" placeholder="Nombre del productor">
+
+            <label class="edit-field-label" for="audioTagAlbum">ÁLBUM</label>
+            <input type="text" id="audioTagAlbum" class="edit-input" placeholder="Nombre del álbum">
+
+            <div style="display:flex; gap:10px;">
+                <div style="flex:1;">
+                    <label class="edit-field-label" for="audioTagGenero">GÉNERO</label>
+                    <input type="text" id="audioTagGenero" class="edit-input" placeholder="Pop, K-Pop, Piano...">
+                </div>
+                <div style="width:120px;">
+                    <label class="edit-field-label" for="audioTagAnio">AÑO</label>
+                    <input type="text" id="audioTagAnio" class="edit-input" placeholder="2026">
+                </div>
+            </div>
+
+            <label class="edit-field-label" for="audioTagComentarios">ETIQUETAS / NOTAS</label>
+            <input type="text" id="audioTagComentarios" class="edit-input" placeholder="Notas, versión, letra o descripción...">
+
+            <div class="edit-actions-row">
+                <button type="button" id="btnSaveAudioModal" class="btn-lilac" onclick="app.saveAudioModal()">GUARDAR AUDIO</button>
+                <button type="button" class="btn-ghost" onclick="app.closeAudioModal()">CANCELAR</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- VISOR DE IMAGEN EN PANTALLA COMPLETA -->
+    <div id="imageLightbox" class="lightbox-overlay hidden" onclick="app.closeLightbox()">
+        <img id="lightboxImg" src="" class="lightbox-img" onclick="event.stopPropagation()">
+        <p id="lightboxCaption" style="font-family:var(--font-mono); color:#ccc; margin-top:12px;"></p>
+        <button type="button" class="btn-animated" style="max-width:220px; margin-top:14px;" onclick="app.closeLightbox()">CERRAR</button>
+    </div>
+
+    <script src="/static/js/core.js?v=406"></script>
+    <script src="/static/js/auth.js?v=406"></script>
+    <script src="/static/js/audio.js?v=406"></script>
+    <script src="/static/js/sections.js?v=406"></script>
+    <script src="/static/js/admin.js?v=406"></script>
+    <script src="/static/js/main.js?v=406"></script>
+</body>
+</html>
