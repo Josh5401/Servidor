@@ -1,4 +1,5 @@
 import os
+import re
 import time
 import json
 import urllib.parse
@@ -182,31 +183,26 @@ def save_about():
 
 
 # --- FEED AUTOMÁTICO DE YOUTUBE (@korean-studio01) ---
+KOREAN_STUDIO_CHANNEL_ID = "UCa_skW8W9myrS9F-xR3rIDQ"
+
+
 @content_bp.route('/api/youtube_feed', methods=['POST'])
 def youtube_feed():
+    data = request.get_json(silent=True) or {}
+    force = bool(data.get('force'))
     now = time.time()
-    if YOUTUBE_CACHE["videos"] and (now - YOUTUBE_CACHE["ts"]) < 300:
+
+    if not force and YOUTUBE_CACHE["videos"] and (now - YOUTUBE_CACHE["ts"]) < 300:
         return jsonify({"status": "success", "videos": YOUTUBE_CACHE["videos"]})
 
-    handle_url = "https://www.youtube.com/@korean-studio01"
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "application/atom+xml,application/xml,text/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "es-MX,es;q=0.9,en;q=0.8"
     }
 
     try:
-        req = urllib.request.Request(handle_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=12) as resp:
-            html_page = resp.read().decode("utf-8", errors="ignore")
-
-        m = re.search(r'"externalId"\s*:\s*"(UC[a-zA-Z0-9_-]{22})"', html_page)
-        if not m:
-            m = re.search(r'channel_id=(UC[a-zA-Z0-9_-]{22})', html_page)
-        if not m:
-            return jsonify({"status": "error", "message": "No se encontró el ID del canal"})
-
-        channel_id = m.group(1)
-        rss_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"
+        rss_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={KOREAN_STUDIO_CHANNEL_ID}"
         req_rss = urllib.request.Request(rss_url, headers=headers)
         with urllib.request.urlopen(req_rss, timeout=12) as rresp:
             xml_text = rresp.read().decode("utf-8", errors="ignore")
@@ -219,7 +215,7 @@ def youtube_feed():
         }
 
         videos = []
-        for entry in root.findall("atom:entry", ns)[:12]:
+        for entry in root.findall("atom:entry", ns)[:15]:
             vid_el = entry.find("yt:videoId", ns)
             title_el = entry.find("atom:title", ns)
             pub_el = entry.find("atom:published", ns)
