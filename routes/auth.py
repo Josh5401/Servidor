@@ -1,8 +1,9 @@
 import os
 import time
+import base64
 from flask import Blueprint, request, jsonify, current_app
 from werkzeug.security import generate_password_hash, check_password_hash
-from database import run_db, touch_presence
+from database import USE_TURSO, run_db, fetch_one_dict, touch_presence
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -56,13 +57,18 @@ def register():
 
 @auth_bp.route('/api/login', methods=['POST'])
 def login():
-    data = request.json
+    data = request.get_json(silent=True) or {}
+    email = (data.get('email') or '').strip()
+    password = data.get('password') or ''
+
+    if not email or not password:
+        return jsonify({"status": "error", "message": "Completa correo y contraseña"})
 
     def _auth(conn):
         cur = conn.cursor()
-        cur.execute("SELECT * FROM usuarios WHERE LOWER(correo) = LOWER(?)", (data['email'],))
+        cur.execute("SELECT * FROM usuarios WHERE LOWER(correo) = LOWER(?)", (email,))
         user = fetch_one_dict(cur)
-        if user and check_password_hash(user['password'], data['password']):
+        if user and check_password_hash(user['password'], password):
             touch_presence(cur, user['correo'], is_init=True)
             user.pop('password', None)
             return user
@@ -222,7 +228,7 @@ def upload_photo():
             valor_foto = f"data:{mime};base64,{base64.b64encode(raw_bytes).decode('utf-8')}"
         else:
             nombre_archivo = f"user_{correo.replace('@', '_')}.png"
-            ruta = os.path.join(app.config['UPLOAD_FOLDER'], nombre_archivo)
+            ruta = os.path.join(current_app.config['UPLOAD_FOLDER'], nombre_archivo)
             with open(ruta, 'wb') as f:
                 f.write(raw_bytes)
             valor_foto = nombre_archivo
