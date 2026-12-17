@@ -94,7 +94,7 @@ class TursoHTTPCursor:
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "JoshiArchive/4.0-dev-b4a"
+                "User-Agent": "JoshiArchive/4.0-oficial"
             },
             method="POST"
         )
@@ -207,6 +207,7 @@ def is_admin_user(cur, correo):
     row = cur.fetchone()
     return bool(row and str(row[0] or '').strip().lower() == 'admin')
 
+
 def ensure_user_images_table(cur):
     cur.execute('''
         CREATE TABLE IF NOT EXISTS user_images (
@@ -260,6 +261,20 @@ def ensure_audio_tables(cur):
         except Exception:
             pass
 
+
+def ensure_drive_links_table(cur):
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS drive_links (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            correo TEXT NOT NULL,
+            nombre_carpeta TEXT NOT NULL,
+            color_carpeta TEXT DEFAULT '#00e676',
+            titulo TEXT NOT NULL,
+            url TEXT NOT NULL,
+            descripcion TEXT,
+            created_at TEXT
+        )
+    ''')
 
 
 def ensure_about_table(cur):
@@ -419,6 +434,7 @@ def init_db():
 
         ensure_user_images_table(cur)
         ensure_audio_tables(cur)
+        ensure_drive_links_table(cur)
         ensure_feedback_table(cur)
 
         for col_def in [
@@ -456,7 +472,7 @@ def init_db():
             hash_pass = generate_password_hash('123095', method='pbkdf2:sha256')
             cur.execute('''
                 INSERT INTO usuarios (nombre, correo, password, rango, user_unico, fecha_nac)
-                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'DEV B4A')
+                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'OFICIAL 4')
             ''', (mi_correo, hash_pass))
 
     try:
@@ -530,7 +546,7 @@ def register():
             nombre,
             correo,
             hash_pass,
-            data.get('fecha_nac', 'DEV B4A'),
+            data.get('fecha_nac', 'OFICIAL 4'),
             apodo,
             cumpleanos,
             now_str,
@@ -568,6 +584,7 @@ def login():
         return jsonify({"status": "error", "message": "Denegado"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
+
 
 @app.route('/api/update_profile', methods=['POST'])
 def update_profile():
@@ -664,6 +681,123 @@ def upload_photo():
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
+
+# --- SECCIÓN GOOGLE DRIVE (SOLO ADMIN SUBE LINKS, ADAPTADOS POR NOMBRE DE CARPETA) ---
+@app.route('/api/drive_links/list', methods=['POST'])
+def list_drive_links():
+    def _get(conn):
+        cur = conn.cursor()
+        ensure_drive_links_table(cur)
+        cur.execute(
+            """SELECT id, nombre_carpeta, color_carpeta, titulo, url, descripcion, created_at
+               FROM drive_links ORDER BY LOWER(nombre_carpeta) ASC, id DESC"""
+        )
+        return fetch_all_dicts(cur)
+
+    try:
+        links = run_db(_get)
+        return jsonify({"status": "success", "links": links})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/drive_links/create', methods=['POST'])
+def create_drive_link():
+    data = request.get_json(silent=True) or {}
+    correo = (data.get('correo') or '').strip().lower()
+    nombre_carpeta = (data.get('nombre_carpeta') or '').strip()
+    color_carpeta = (data.get('color_carpeta') or '#00e676').strip()
+    titulo = (data.get('titulo') or '').strip()
+    url = (data.get('url') or '').strip()
+    descripcion = (data.get('descripcion') or '').strip()
+
+    if not correo or not nombre_carpeta or not titulo or not url:
+        return jsonify({"status": "error", "message": "Completa carpeta, título y enlace de Google Drive"})
+
+    fecha_str = time.strftime("%d/%m/%Y %H:%M")
+
+    def _ins(conn):
+        cur = conn.cursor()
+        if not is_admin_user(cur, correo):
+            return "Solo el administrador puede subir enlaces de Google Drive"
+        ensure_drive_links_table(cur)
+        cur.execute(
+            """INSERT INTO drive_links
+               (correo, nombre_carpeta, color_carpeta, titulo, url, descripcion, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (correo, nombre_carpeta, color_carpeta, titulo, url, descripcion, fecha_str)
+        )
+        return None
+
+    try:
+        err = run_db(_ins)
+        if err:
+            return jsonify({"status": "error", "message": err})
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/drive_links/update', methods=['POST'])
+def update_drive_link():
+    data = request.get_json(silent=True) or {}
+    link_id = data.get('id')
+    correo = (data.get('correo') or '').strip().lower()
+    nombre_carpeta = (data.get('nombre_carpeta') or '').strip()
+    color_carpeta = (data.get('color_carpeta') or '#00e676').strip()
+    titulo = (data.get('titulo') or '').strip()
+    url = (data.get('url') or '').strip()
+    descripcion = (data.get('descripcion') or '').strip()
+
+    if not link_id or not correo or not nombre_carpeta or not titulo or not url:
+        return jsonify({"status": "error", "message": "Datos incompletos"})
+
+    def _upd(conn):
+        cur = conn.cursor()
+        if not is_admin_user(cur, correo):
+            return "Solo el administrador puede editar enlaces de Google Drive"
+        ensure_drive_links_table(cur)
+        cur.execute(
+            """UPDATE drive_links
+               SET nombre_carpeta = ?, color_carpeta = ?, titulo = ?, url = ?, descripcion = ?
+               WHERE id = ?""",
+            (nombre_carpeta, color_carpeta, titulo, url, descripcion, link_id)
+        )
+        return None
+
+    try:
+        err = run_db(_upd)
+        if err:
+            return jsonify({"status": "error", "message": err})
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route('/api/drive_links/delete', methods=['POST'])
+def delete_drive_link():
+    data = request.get_json(silent=True) or {}
+    link_id = data.get('id')
+    correo = (data.get('correo') or '').strip().lower()
+
+    if not link_id or not correo:
+        return jsonify({"status": "error", "message": "Datos incompletos"})
+
+    def _del(conn):
+        cur = conn.cursor()
+        if not is_admin_user(cur, correo):
+            return "Solo el administrador puede eliminar enlaces de Google Drive"
+        ensure_drive_links_table(cur)
+        cur.execute("DELETE FROM drive_links WHERE id = ?", (link_id,))
+        return None
+
+    try:
+        err = run_db(_del)
+        if err:
+            return jsonify({"status": "error", "message": err})
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
 
 
 # --- SECCIÓN SOBRE MÍ (PÚBLICA EN LECTURA, EDITABLE POR ADMIN) ---
