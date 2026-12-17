@@ -4,18 +4,35 @@ const SIDEBAR_STATE_KEY = 'joshi_archive_sidebar_state_v1';
 const INACTIVITY_LIMIT_MS = 10 * 60 * 1000; // 10 minutos
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024; // 100 MB máximo por archivo completo
 
-// Icono SVG de audio por defecto
+// Icono SVG de audio por defecto (estilo Google Material)
 const AUDIO_DEFAULT_ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">' +
     '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
     '<stop offset="0%" stop-color="#3b136e"/><stop offset="100%" stop-color="#8e44ad"/>' +
     '</linearGradient></defs>' +
     '<rect width="120" height="120" rx="18" fill="url(#g)"/>' +
-    '<path d="M46 78V38l36-8v40" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>' +
-    '<circle cx="38" cy="80" r="10" fill="#ffffff"/>' +
-    '<circle cx="74" cy="72" r="10" fill="#ffffff"/>' +
+    '<path d="M52 34v37.55A13 13 0 1 0 59 83V48h16V34H52z" fill="#ffffff"/>' +
     '</svg>'
 );
+
+const SVG_ICONS = {
+    folder: '<svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>',
+    editSm: '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>',
+    play: '<svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
+    playSm: '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
+    pause: '<svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>',
+    downloadSm: '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>',
+    labelSm: '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.63 5.84C17.27 5.33 16.67 5 16 5L5 5.01C3.9 5.01 3 5.9 3 7v10c0 1.1.9 1.99 2 1.99L16 19c.67 0 1.27-.33 1.63-.84L22 12l-4.37-6.16z"/></svg>',
+    deleteSm: '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>',
+    openInNewSm: '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>',
+    musicNoteLg: '<svg class="g-ico-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>',
+    volOnSm: '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>',
+    volOffSm: '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z"/></svg>',
+    chevronLeftSm: '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>',
+    chevronRightSm: '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>',
+    openFullSm: '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11V3h-8l3.29 3.29-10 10L3 13v8h8l-3.29-3.29 10-10z"/></svg>',
+    closeFullSm: '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3.41 16.71 8.7 20 12h-8V4l3.29 3.29L20.59 2 22 3.41zM3.41 22l5.29-5.29L12 20v-8H4l3.29 3.29L2 20.59 3.41 22z"/></svg>'
+};
 
 const DRIVE_FOLDER_PALETTE = ['#00e676', '#2d5bff', '#ff3b3b', '#b388ff', '#ffab00', '#00e5ff', '#ff4081'];
 
@@ -96,8 +113,42 @@ const app = {
         }
     },
 
+    /* --- UTILIDADES DE COLOR PARA ANIMACIÓN DE CARPETAS (MÚSICA Y DRIVE) --- */
+    normalizeHexColor(hex, fallback = '#b388ff') {
+        const str = String(hex || '').trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(str)) return str;
+        if (/^#[0-9a-fA-F]{3}$/.test(str)) {
+            return '#' + str[1] + str[1] + str[2] + str[2] + str[3] + str[3];
+        }
+        return fallback;
+    },
+
+    darkenHexColor(hex, factor = 0.42) {
+        const clean = this.normalizeHexColor(hex, '#4a148c').slice(1);
+        const r = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(0, 2), 16) * factor)));
+        const g = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(2, 4), 16) * factor)));
+        const b = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(4, 6), 16) * factor)));
+        return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+    },
+
+    getContrastTextColor(hex) {
+        const clean = this.normalizeHexColor(hex, '#4a148c').slice(1);
+        const r = parseInt(clean.slice(0, 2), 16);
+        const g = parseInt(clean.slice(2, 4), 16);
+        const b = parseInt(clean.slice(4, 6), 16);
+        const luminance = (0.299 * r) + (0.587 * g) + (0.114 * b);
+        return luminance > 165 ? '#090b10' : '#ffffff';
+    },
+
+    buildFolderColorVars(hex) {
+        const mainColor = this.normalizeHexColor(hex, '#b388ff');
+        const darkColor = this.darkenHexColor(mainColor, 0.42);
+        const btnText = this.getContrastTextColor(mainColor);
+        return `--folder-color:${mainColor}; --folder-dark:${darkColor}; --folder-btn-text:${btnText};`;
+    },
+
     async init() {
-        console.log("Joshi Archive OFICIAL 4.1 Online (Modo Invitado activo)");
+        console.log("Joshi Archive OFICIAL 4.2 Online (Modo Invitado activo)");
         this.initTheme();
         this.initSidebarControls();
         this.applyVersionColors();
@@ -203,7 +254,7 @@ const app = {
         if (!dash) return;
 
         if (this.isMobileViewport()) {
-            const defaultMob = window.innerWidth <= 420 ? 136 : 152;
+            const defaultMob = window.innerWidth <= 420 ? 132 : 152;
             const baseMob = this.sidebarState.mobileWidth || defaultMob;
             const maxMob = Math.min(230, Math.round(window.innerWidth * 0.64));
             const targetMob = this.sidebarState.wide
@@ -220,16 +271,16 @@ const app = {
 
         if (collapseBtn) {
             collapseBtn.innerHTML = this.sidebarState.collapsed
-                ? '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>'
-                : '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>';
+                ? SVG_ICONS.chevronRightSm
+                : SVG_ICONS.chevronLeftSm;
             collapseBtn.title = this.sidebarState.collapsed
                 ? 'Abrir menú lateral'
                 : 'Contraer menú lateral (solo iconos)';
         }
         if (expandBtn) {
             expandBtn.innerHTML = this.sidebarState.wide
-                ? '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3.41 16.71 8.7 20 12h-8V4l3.29 3.29L20.59 2 22 3.41zM3.41 22l5.29-5.29L12 20v-8H4l3.29 3.29L2 20.59 3.41 22z"/></svg>'
-                : '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11V3h-8l3.29 3.29-10 10L3 13v8h8l-3.29-3.29 10-10z"/></svg>';
+                ? SVG_ICONS.closeFullSm
+                : SVG_ICONS.openFullSm;
             expandBtn.title = this.sidebarState.wide
                 ? 'Restaurar ancho estándar'
                 : 'Expandir menú para ver texto completo';
@@ -409,33 +460,25 @@ const app = {
         const isLogged = Boolean(this.currentUser);
         const adminMode = this.isAdmin();
 
-        // Notas personales (requiere cuenta)
         document.getElementById('notesGuestLock')?.classList.toggle('hidden', isLogged);
         document.getElementById('notesUserWorkspace')?.classList.toggle('hidden', !isLogged);
 
-        // Imágenes subidas (requiere cuenta)
         document.getElementById('imagesGuestLock')?.classList.toggle('hidden', isLogged);
         document.getElementById('imagesUserWorkspace')?.classList.toggle('hidden', !isLogged);
 
-        // Comentarios y sugerencias (lectura pública, publicación requiere cuenta)
         document.getElementById('feedbackGuestPrompt')?.classList.toggle('hidden', isLogged);
         document.getElementById('feedbackAuthForm')?.classList.toggle('hidden', !isLogged);
 
-        // Editor de Sobre Mí (solo admin)
         document.getElementById('aboutAdminEditorBox')?.classList.toggle('hidden', !adminMode);
-
-        // Botones de gestión de Audio (solo admin)
         document.getElementById('audioAdminTopActions')?.classList.toggle('hidden', !adminMode);
-
-        // Botón agregar enlace de Google Drive (solo admin)
         document.getElementById('btnAddDriveLink')?.classList.toggle('hidden', !adminMode);
 
-        // Reproductor activo sin botón de descarga
-
         if (this.userAudiosCache.length > 0) {
+            this.renderAudioFolders();
             this.renderUserAudios();
         }
         if (this.driveLinksCache.length > 0) {
+            this.renderDriveFoldersBar();
             this.renderDriveLinks();
         }
     },
@@ -850,7 +893,7 @@ const app = {
             password,
             user_unico: apodo,
             cumpleanos,
-            fecha_nac: 'OFICIAL 4.1'
+            fecha_nac: 'OFICIAL 4.2'
         };
 
         try {
@@ -1151,7 +1194,6 @@ const app = {
                 });
                 valid = res.status === 'success';
             } catch (routeErr) {
-                // Respaldo compatible si /api/verify_password aún no está activo
                 const fallback = await this.postJson('/api/login', {
                     email: this.currentUser.correo,
                     password: oldPass
@@ -1417,7 +1459,7 @@ const app = {
             <a href="${this.escapeHtml(v.url)}" target="_blank" rel="noopener noreferrer" class="yt-video-card">
                 <div class="yt-thumb-wrap">
                     <img src="${this.escapeHtml(v.thumbnail)}" alt="Miniatura" loading="lazy">
-                    <span class="yt-play-badge">▶ VER EN YOUTUBE</span>
+                    <span class="yt-play-badge">${SVG_ICONS.playSm} VER EN YOUTUBE</span>
                 </div>
                 <div class="yt-card-body">
                     <div class="yt-card-title">${this.escapeHtml(v.title || 'Video sin título')}</div>
@@ -1427,7 +1469,7 @@ const app = {
         `).join('')}</div>`;
     },
 
-    /* --- SECCIÓN GOOGLE DRIVE (SOLO ADMIN SUBE LINKS, ADAPTADO POR NOMBRE DE CARPETA) --- */
+    /* --- SECCIÓN GOOGLE DRIVE (SOLO ADMIN SUBE LINKS, ANIMADO POR COLOR DE CARPETA) --- */
     normalizeFolderKey(name) {
         return String(name || 'General').trim().toLowerCase();
     },
@@ -1448,7 +1490,7 @@ const app = {
         this.driveLinksCache.forEach(item => {
             const rawName = (item.nombre_carpeta || 'General').trim() || 'General';
             const key = this.normalizeFolderKey(rawName);
-            const color = item.color_carpeta || this.getAutoFolderColor(rawName);
+            const color = this.normalizeHexColor(item.color_carpeta || this.getAutoFolderColor(rawName), '#00e676');
             if (!map.has(key)) {
                 map.set(key, {
                     key,
@@ -1499,7 +1541,7 @@ const app = {
 
         const allActive = this.selectedDriveFolderFilter === 'all' ? 'active' : '';
         let html = `
-            <div class="folder-chip ${allActive}" style="border-color:${allActive ? '#00e676' : 'var(--card-border)'};" onclick="app.selectDriveFolder('all')">
+            <div class="folder-chip ${allActive}" style="${this.buildFolderColorVars('#00e676')}" onclick="app.selectDriveFolder('all')">
                 <span class="folder-dot" style="background:#00e676;"></span>
                 <span>TODAS LAS CARPETAS (${totalLinks})</span>
             </div>
@@ -1509,7 +1551,7 @@ const app = {
             const isSel = this.selectedDriveFolderFilter === f.key;
             const color = this.escapeHtml(f.color);
             return `
-                <div class="folder-chip ${isSel ? 'active' : ''}" style="border-color:${color};" onclick="app.selectDriveFolder('${this.escapeHtml(f.key)}')">
+                <div class="folder-chip ${isSel ? 'active' : ''}" style="${this.buildFolderColorVars(f.color)}" onclick="app.selectDriveFolder('${this.escapeHtml(f.key)}')">
                     <span class="folder-dot" style="background:${color}; box-shadow:0 0 6px ${color};"></span>
                     <span>${this.escapeHtml(f.name)} (${f.items.length})</span>
                 </div>
@@ -1538,25 +1580,26 @@ const app = {
 
         if (visibleFolders.length === 0) {
             container.innerHTML = adminMode
-                ? '<p class="images-empty-msg">Aún no hay enlaces de Google Drive. Presiona "+ AGREGAR LINK DE DRIVE" y asigna un nombre de carpeta.</p>'
+                ? '<p class="images-empty-msg">Aún no hay enlaces de Google Drive. Presiona "AGREGAR LINK DE DRIVE" y asigna un nombre de carpeta.</p>'
                 : '<p class="images-empty-msg">Aún no hay enlaces de Google Drive disponibles.</p>';
             return;
         }
 
         container.innerHTML = visibleFolders.map(group => {
             const color = this.escapeHtml(group.color);
+            const vars = this.buildFolderColorVars(group.color);
             const cardsHtml = group.items.map(link => {
                 const safeUrl = this.escapeHtml(link.url || '#');
                 const descHtml = link.descripcion
                     ? `<div class="drive-link-desc">${this.escapeHtml(link.descripcion)}</div>`
                     : '';
                 const adminBtns = adminMode ? `
-                    <button type="button" class="btn-aud btn-aud-edit" onclick="app.openDriveLinkModal(${link.id})">EDITAR</button>
-                    <button type="button" class="btn-aud btn-aud-del" onclick="app.deleteDriveLink(${link.id})">ELIMINAR</button>
+                    <button type="button" class="btn-aud btn-aud-edit" onclick="app.openDriveLinkModal(${link.id})">${SVG_ICONS.editSm} EDITAR</button>
+                    <button type="button" class="btn-aud btn-aud-del" onclick="app.deleteDriveLink(${link.id})">${SVG_ICONS.deleteSm} ELIMINAR</button>
                 ` : '';
 
                 return `
-                    <div class="drive-link-card" style="border-left-color:${color};">
+                    <div class="drive-link-card" style="${vars}">
                         <div class="drive-link-top">
                             <div class="drive-link-title">${this.escapeHtml(link.titulo || 'Enlace de Drive')}</div>
                             <span class="audio-folder-pill" style="color:${color}; border-color:${color}; background:rgba(128,128,160,0.08);">${this.escapeHtml(group.name)}</span>
@@ -1564,7 +1607,7 @@ const app = {
                         ${descHtml}
                         <div class="drive-link-url" title="${safeUrl}">${safeUrl}</div>
                         <div class="drive-link-actions">
-                            <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="btn-drive-open" style="background:${color}; color:#07110b;">ABRIR EN DRIVE ↗</a>
+                            <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="btn-drive-open" style="${vars}">${SVG_ICONS.openInNewSm} ABRIR EN DRIVE</a>
                             ${adminBtns}
                         </div>
                     </div>
@@ -1572,15 +1615,17 @@ const app = {
             }).join('');
 
             return `
-                <div class="drive-folder-group" style="border-top-color:${color};">
-                    <div class="drive-folder-group-header">
-                        <div class="drive-folder-group-title" style="color:${color};">
-                            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>
+                <div class="folder-animated-group drive-folder-group" style="${vars}">
+                    <div class="folder-group-header">
+                        <div class="folder-group-title">
+                            ${SVG_ICONS.folder}
                             <span>${this.escapeHtml(group.name)}</span>
                         </div>
-                        <span class="drive-folder-count" style="color:${color}; border-color:${color}; background:rgba(128,128,160,0.08);">
-                            ${group.items.length} ${group.items.length === 1 ? 'enlace' : 'enlaces'}
-                        </span>
+                        <div class="folder-group-meta">
+                            <span class="folder-group-count">
+                                ${group.items.length} ${group.items.length === 1 ? 'enlace' : 'enlaces'}
+                            </span>
+                        </div>
                     </div>
                     <div class="drive-links-grid">${cardsHtml}</div>
                 </div>
@@ -1620,13 +1665,13 @@ const app = {
     },
 
     pickDriveColor(colorHex) {
-        this.selectedDriveColor = colorHex;
+        this.selectedDriveColor = this.normalizeHexColor(colorHex, '#00e676');
         const customInput = document.getElementById('driveColorCustom');
-        if (customInput && /^#[0-9a-fA-F]{6}$/.test(colorHex)) {
-            customInput.value = colorHex;
+        if (customInput) {
+            customInput.value = this.selectedDriveColor;
         }
         document.querySelectorAll('#driveColorSwatches .color-swatch').forEach(btn => {
-            btn.classList.toggle('selected', btn.getAttribute('data-color')?.toLowerCase() === colorHex.toLowerCase());
+            btn.classList.toggle('selected', btn.getAttribute('data-color')?.toLowerCase() === this.selectedDriveColor.toLowerCase());
         });
     },
 
@@ -1863,7 +1908,7 @@ const app = {
                 <div class="feedback-card">
                     <div class="feedback-header">
                         <div class="feedback-author">
-                            <img src="${this.photoUrl(item.foto)}" class="feedback-avatar">
+                            <img src="${this.photoUrl(item.foto)}" class="feedback-avatar" alt="Avatar">
                             <div>
                                 <div class="feedback-author-name">${this.escapeHtml(item.nombre || 'Usuario')} <span style="color:var(--accent-light); font-family:var(--font-mono); font-size:0.8rem;">${item.user_unico ? '@' + this.escapeHtml(item.user_unico) : ''}</span></div>
                                 <div class="feedback-author-sub">${this.escapeHtml(item.created_at || '')}</div>
@@ -1882,7 +1927,7 @@ const app = {
         }).join('');
     },
 
-    /* --- GESTOR DE AUDIO COMPARTIDO (REPRODUCCIÓN PÚBLICA, DESCARGA REQUIERE SESIÓN, ADMIN GESTIONA) --- */
+    /* --- GESTOR DE AUDIO COMPARTIDO (IGUAL QUE DRIVE, CON CARPETAS ANIMADAS POR COLOR) --- */
     async loadAudioWorkspace() {
         const topActions = document.getElementById('audioAdminTopActions');
         if (topActions) topActions.classList.toggle('hidden', !this.isAdmin());
@@ -1921,33 +1966,40 @@ const app = {
         const adminMode = this.isAdmin();
         const allActive = this.selectedFolderFilter === 'all' ? 'active' : '';
         const noneActive = this.selectedFolderFilter === 'none' ? 'active' : '';
+        const uncategorizedCount = this.userAudiosCache.filter(a => !a.folder_id).length;
 
         let html = `
-            <div class="folder-chip ${allActive}" style="border-color:${allActive ? '#b388ff' : 'var(--card-border)'};" onclick="app.selectAudioFolder('all')">
+            <div class="folder-chip ${allActive}" style="${this.buildFolderColorVars('#b388ff')}" onclick="app.selectAudioFolder('all')">
                 <span class="folder-dot" style="background:#b388ff;"></span>
-                <span>TODAS (${this.userAudiosCache.length})</span>
-            </div>
-            <div class="folder-chip ${noneActive}" style="border-color:${noneActive ? '#888' : 'var(--card-border)'};" onclick="app.selectAudioFolder('none')">
-                <span class="folder-dot" style="background:#666;"></span>
-                <span>SIN CARPETA</span>
+                <span>TODAS LAS CARPETAS (${this.userAudiosCache.length})</span>
             </div>
         `;
 
         html += this.audioFoldersCache.map(f => {
             const isSel = String(this.selectedFolderFilter) === String(f.id);
-            const color = this.escapeHtml(f.color || '#b388ff');
+            const rawColor = this.normalizeHexColor(f.color || '#b388ff', '#b388ff');
+            const color = this.escapeHtml(rawColor);
             const count = this.userAudiosCache.filter(a => String(a.folder_id) === String(f.id)).length;
             const editBtnHtml = adminMode
-                ? `<button type="button" class="folder-mini-edit" title="Editar carpeta" onclick="event.stopPropagation(); app.openFolderModal(${f.id})">✎</button>`
+                ? `<button type="button" class="folder-mini-edit" title="Editar carpeta" onclick="event.stopPropagation(); app.openFolderModal(${f.id})">${SVG_ICONS.editSm}</button>`
                 : '';
             return `
-                <div class="folder-chip ${isSel ? 'active' : ''}" style="border-color:${color};" onclick="app.selectAudioFolder(${f.id})">
+                <div class="folder-chip ${isSel ? 'active' : ''}" style="${this.buildFolderColorVars(rawColor)}" onclick="app.selectAudioFolder(${f.id})">
                     <span class="folder-dot" style="background:${color}; box-shadow:0 0 6px ${color};"></span>
                     <span>${this.escapeHtml(f.nombre)} (${count})</span>
                     ${editBtnHtml}
                 </div>
             `;
         }).join('');
+
+        if (uncategorizedCount > 0 || this.selectedFolderFilter === 'none') {
+            html += `
+                <div class="folder-chip ${noneActive}" style="${this.buildFolderColorVars('#78909c')}" onclick="app.selectAudioFolder('none')">
+                    <span class="folder-dot" style="background:#78909c;"></span>
+                    <span>SIN CARPETA (${uncategorizedCount})</span>
+                </div>
+            `;
+        }
 
         bar.innerHTML = html;
     },
@@ -1989,13 +2041,13 @@ const app = {
     },
 
     pickFolderColor(colorHex) {
-        this.selectedFolderColor = colorHex;
+        this.selectedFolderColor = this.normalizeHexColor(colorHex, '#b388ff');
         const customInput = document.getElementById('folderColorCustom');
-        if (customInput && /^#[0-9a-fA-F]{6}$/.test(colorHex)) {
-            customInput.value = colorHex;
+        if (customInput) {
+            customInput.value = this.selectedFolderColor;
         }
         document.querySelectorAll('#folderColorSwatches .color-swatch').forEach(btn => {
-            btn.classList.toggle('selected', btn.getAttribute('data-color')?.toLowerCase() === colorHex.toLowerCase());
+            btn.classList.toggle('selected', btn.getAttribute('data-color')?.toLowerCase() === this.selectedFolderColor.toLowerCase());
         });
     },
 
@@ -2073,7 +2125,18 @@ const app = {
         this.currentAudioCoverData = '';
         document.getElementById('audioCoverPreview').src = AUDIO_DEFAULT_ICON;
 
-        ['audioTagDisco', 'audioTagPista', 'audioTagTitulo', 'audioTagArtista', 'audioTagProductor', 'audioTagAlbum', 'audioTagGenero', 'audioTagAnio', 'audioTagComentarios'].forEach(id => {
+        [
+            'audioTagDisco',
+            'audioTagPista',
+            'audioTagTitulo',
+            'audioTagArtista',
+            'audioTagAlbumArtist',
+            'audioTagProductor',
+            'audioTagAlbum',
+            'audioTagGenero',
+            'audioTagAnio',
+            'audioTagComentarios'
+        ].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.value = '';
         });
@@ -2103,6 +2166,7 @@ const app = {
         document.getElementById('audioTagPista').value = item.num_cancion || '';
         document.getElementById('audioTagTitulo').value = item.titulo || '';
         document.getElementById('audioTagArtista').value = item.artista || '';
+        document.getElementById('audioTagAlbumArtist').value = item.album_artist || '';
         document.getElementById('audioTagProductor').value = item.productor || '';
         document.getElementById('audioTagAlbum').value = item.album || '';
         document.getElementById('audioTagGenero').value = item.genero || '';
@@ -2153,6 +2217,7 @@ const app = {
             if (meta.pista) document.getElementById('audioTagPista').value = meta.pista;
             if (meta.titulo) document.getElementById('audioTagTitulo').value = meta.titulo;
             if (meta.artista) document.getElementById('audioTagArtista').value = meta.artista;
+            if (meta.albumArtist) document.getElementById('audioTagAlbumArtist').value = meta.albumArtist;
             if (meta.productor) document.getElementById('audioTagProductor').value = meta.productor;
             if (meta.album) document.getElementById('audioTagAlbum').value = meta.album;
             if (meta.genero) document.getElementById('audioTagGenero').value = meta.genero;
@@ -2177,12 +2242,25 @@ const app = {
     },
 
     async extractEmbeddedAudioMetadata(file) {
-        const meta = { disco: '', pista: '', titulo: '', artista: '', productor: '', album: '', genero: '', anio: '', comentarios: '', coverBlob: null };
+        const meta = {
+            disco: '',
+            pista: '',
+            titulo: '',
+            artista: '',
+            albumArtist: '',
+            productor: '',
+            album: '',
+            genero: '',
+            anio: '',
+            comentarios: '',
+            coverBlob: null
+        };
         const sliceSize = Math.min(file.size, 2.5 * 1024 * 1024);
         const buf = await file.slice(0, sliceSize).arrayBuffer();
         const bytes = new Uint8Array(buf);
         const view = new DataView(buf);
 
+        // ID3v2 (MP3 / WAV con ID3)
         if (bytes.length > 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
             const verMajor = bytes[3];
             const tagSize = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
@@ -2220,14 +2298,20 @@ const app = {
 
                 if (frameId === 'TIT2') meta.titulo = decodeText(frameBytes[0], frameBytes.slice(1));
                 else if (frameId === 'TPE1') meta.artista = decodeText(frameBytes[0], frameBytes.slice(1));
-                else if (frameId === 'TPE2' && !meta.productor) meta.productor = decodeText(frameBytes[0], frameBytes.slice(1));
+                else if (frameId === 'TPE2') meta.albumArtist = decodeText(frameBytes[0], frameBytes.slice(1));
                 else if (frameId === 'TCOM' || frameId === 'TIPL' || frameId === 'IPLS') meta.productor = decodeText(frameBytes[0], frameBytes.slice(1));
                 else if (frameId === 'TALB') meta.album = decodeText(frameBytes[0], frameBytes.slice(1));
                 else if (frameId === 'TCON') meta.genero = decodeText(frameBytes[0], frameBytes.slice(1));
                 else if (frameId === 'TRCK') meta.pista = this.parseTrackNumberStr(decodeText(frameBytes[0], frameBytes.slice(1)));
                 else if (frameId === 'TPOS') meta.disco = this.parseTrackNumberStr(decodeText(frameBytes[0], frameBytes.slice(1)));
                 else if (frameId === 'TYER' || frameId === 'TDRC') meta.anio = decodeText(frameBytes[0], frameBytes.slice(1)).slice(0, 4);
-                else if (frameId === 'APIC' && !meta.coverBlob && frameBytes.length > 10) {
+                else if (frameId === 'TXXX') {
+                    const rawTxxx = decodeText(frameBytes[0], frameBytes.slice(1));
+                    const parts = rawTxxx.split(/\0+/);
+                    if (parts.length >= 2 && parts[0].toUpperCase() === 'ALBUMARTIST' && !meta.albumArtist) {
+                        meta.albumArtist = parts[1].trim();
+                    }
+                } else if (frameId === 'APIC' && !meta.coverBlob && frameBytes.length > 10) {
                     const enc = frameBytes[0];
                     let i = 1;
                     let mime = '';
@@ -2250,6 +2334,7 @@ const app = {
             }
         }
 
+        // FLAC Vorbis Comments (incluye ALBUMARTIST)
         if (bytes.length > 8 && bytes[0] === 0x66 && bytes[1] === 0x4C && bytes[2] === 0x61 && bytes[3] === 0x43) {
             let pos = 4;
             const utf8 = new TextDecoder('utf-8');
@@ -2280,6 +2365,7 @@ const app = {
                                 const v = entry.slice(eq + 1).trim();
                                 if (k === 'TITLE') meta.titulo = v;
                                 else if (k === 'ARTIST') meta.artista = v;
+                                else if (k === 'ALBUMARTIST' || k === 'ALBUM ARTIST') meta.albumArtist = v;
                                 else if (k === 'PRODUCER' || k === 'COMPOSER') meta.productor = v;
                                 else if (k === 'ALBUM') meta.album = v;
                                 else if (k === 'GENRE') meta.genero = v;
@@ -2322,6 +2408,7 @@ const app = {
         const numCancion = document.getElementById('audioTagPista').value.trim();
         const titulo = document.getElementById('audioTagTitulo').value.trim();
         const artista = document.getElementById('audioTagArtista').value.trim();
+        const albumArtist = document.getElementById('audioTagAlbumArtist').value.trim();
         const productor = document.getElementById('audioTagProductor').value.trim();
         const album = document.getElementById('audioTagAlbum').value.trim();
         const genero = document.getElementById('audioTagGenero').value.trim();
@@ -2342,6 +2429,7 @@ const app = {
                     num_cancion: numCancion,
                     titulo,
                     artista,
+                    album_artist: albumArtist,
                     productor,
                     album,
                     genero,
@@ -2410,6 +2498,7 @@ const app = {
                         num_cancion: numCancion,
                         titulo,
                         artista,
+                        album_artist: albumArtist,
                         productor,
                         album,
                         genero,
@@ -2438,6 +2527,7 @@ const app = {
                         num_cancion: numCancion,
                         titulo,
                         artista,
+                        album_artist: albumArtist,
                         productor,
                         album,
                         genero,
@@ -2457,6 +2547,7 @@ const app = {
                     fd.append('num_cancion', numCancion);
                     fd.append('titulo', titulo);
                     fd.append('artista', artista);
+                    fd.append('album_artist', albumArtist);
                     fd.append('productor', productor);
                     fd.append('album', album);
                     fd.append('genero', genero);
@@ -2513,6 +2604,77 @@ const app = {
         });
     },
 
+    renderSingleAudioCardHtml(a, folderObj, adminMode, isLogged) {
+        const rawColor = folderObj ? this.normalizeHexColor(folderObj.color || '#b388ff', '#b388ff') : '#b388ff';
+        const borderColor = this.escapeHtml(rawColor);
+        const vars = this.buildFolderColorVars(rawColor);
+
+        const folderBadge = folderObj
+            ? `<span class="audio-folder-pill" style="color:${borderColor}; border-color:${borderColor}; background:rgba(128,128,160,0.08);">${this.escapeHtml(folderObj.nombre)}</span>`
+            : '';
+
+        const discNum = parseInt(a.num_disco, 10);
+        const trackNum = parseInt(a.num_cancion, 10);
+        let leftIndexBadge = '';
+        if (!isNaN(discNum) || !isNaN(trackNum)) {
+            const discLabel = !isNaN(discNum) ? `DISCO ${discNum}` : 'PISTA';
+            const trackLabel = !isNaN(trackNum) ? `#${String(trackNum).padStart(2, '0')}` : '—';
+            leftIndexBadge = `
+                <div class="audio-track-badge" style="border-color:${borderColor};">
+                    <span class="audio-disc-num">${discLabel}</span>
+                    <span class="audio-track-num" style="color:${borderColor};">${trackLabel}</span>
+                </div>
+            `;
+        }
+
+        const coverHtml = a.portada
+            ? `<img src="${this.photoUrl(a.portada)}" class="audio-cover-img" alt="Portada">`
+            : `<div class="audio-cover-fallback" style="color:${borderColor};">${SVG_ICONS.musicNoteLg}</div>`;
+
+        const tagsParts = [
+            a.artista ? `Artista: ${this.escapeHtml(a.artista)}` : '',
+            a.album_artist ? `Artista del álbum: ${this.escapeHtml(a.album_artist)}` : '',
+            a.productor ? `Productor: ${this.escapeHtml(a.productor)}` : '',
+            a.album ? `Álbum: ${this.escapeHtml(a.album)}` : '',
+            a.genero ? `Género: ${this.escapeHtml(a.genero)}` : '',
+            a.anio ? `Año: ${this.escapeHtml(a.anio)}` : ''
+        ].filter(Boolean);
+
+        const tagsLine = tagsParts.length > 0 ? tagsParts.join(' • ') : 'Sin etiquetas adicionales';
+        const commentLine = a.comentarios ? `<div class="audio-comment-line">${this.escapeHtml(a.comentarios)}</div>` : '';
+
+        const dlBtnHtml = isLogged
+            ? `<button type="button" class="btn-aud btn-aud-dl" onclick="app.downloadUserAudio(${a.id})">${SVG_ICONS.downloadSm} DESCARGAR</button>`
+            : `<button type="button" class="btn-aud btn-aud-dl locked" onclick="app.downloadUserAudio(${a.id})" title="Inicia sesión para descargar">${SVG_ICONS.downloadSm} DESCARGAR (SESIÓN)</button>`;
+
+        const adminButtonsHtml = adminMode ? `
+            <button type="button" class="btn-aud btn-aud-edit" onclick="app.openEditAudioModal(${a.id})">${SVG_ICONS.labelSm} ETIQUETAS</button>
+            <button type="button" class="btn-aud btn-aud-del" onclick="app.deleteUserAudio(${a.id})">${SVG_ICONS.deleteSm} ELIMINAR</button>
+        ` : '';
+
+        return `
+            <div class="audio-card" style="${vars}">
+                ${leftIndexBadge}
+                <div class="audio-cover-wrap" style="border-color:${borderColor};" onclick="app.playUserAudio(${a.id})" title="Reproducir">
+                    ${coverHtml}
+                </div>
+                <div class="audio-meta-col">
+                    <div class="audio-title-row">
+                        <span class="audio-title-text">${this.escapeHtml(a.titulo || 'Sin título')}</span>
+                        ${folderBadge}
+                    </div>
+                    <div class="audio-tags-line">${tagsLine}</div>
+                    ${commentLine}
+                </div>
+                <div class="audio-actions-col">
+                    <button type="button" class="btn-aud btn-aud-play" style="${vars}" onclick="app.playUserAudio(${a.id})">${SVG_ICONS.playSm} REPRODUCIR</button>
+                    ${dlBtnHtml}
+                    ${adminButtonsHtml}
+                </div>
+            </div>
+        `;
+    },
+
     renderUserAudios() {
         const container = document.getElementById('audiosListContainer');
         const badge = document.getElementById('audioCountBadge');
@@ -2521,88 +2683,97 @@ const app = {
         const adminMode = this.isAdmin();
         const isLogged = Boolean(this.currentUser);
 
-        let list = this.userAudiosCache;
+        let filteredList = this.userAudiosCache;
         if (this.selectedFolderFilter === 'none') {
-            list = list.filter(a => !a.folder_id);
+            filteredList = filteredList.filter(a => !a.folder_id);
         } else if (this.selectedFolderFilter !== 'all') {
-            list = list.filter(a => String(a.folder_id) === String(this.selectedFolderFilter));
+            filteredList = filteredList.filter(a => String(a.folder_id) === String(this.selectedFolderFilter));
         }
 
-        list = this.sortAudiosByDiscAndTrack(list);
+        if (badge) badge.innerText = `${filteredList.length} ${filteredList.length === 1 ? 'pista' : 'pistas'}`;
 
-        if (badge) badge.innerText = `${list.length} ${list.length === 1 ? 'pista' : 'pistas'}`;
+        // Agrupar por carpetas igual que Google Drive con animación según el color de cada carpeta
+        const groups = [];
+        if (this.selectedFolderFilter === 'all') {
+            this.audioFoldersCache.forEach(folder => {
+                const tracks = this.sortAudiosByDiscAndTrack(
+                    this.userAudiosCache.filter(a => String(a.folder_id) === String(folder.id))
+                );
+                if (tracks.length > 0 || adminMode) {
+                    groups.push({
+                        folder,
+                        name: folder.nombre,
+                        color: this.normalizeHexColor(folder.color || '#b388ff', '#b388ff'),
+                        tracks
+                    });
+                }
+            });
+            const noFolderTracks = this.sortAudiosByDiscAndTrack(
+                this.userAudiosCache.filter(a => !a.folder_id)
+            );
+            if (noFolderTracks.length > 0) {
+                groups.push({
+                    folder: null,
+                    name: 'SIN CARPETA',
+                    color: '#78909c',
+                    tracks: noFolderTracks
+                });
+            }
+        } else if (this.selectedFolderFilter === 'none') {
+            const noFolderTracks = this.sortAudiosByDiscAndTrack(filteredList);
+            if (noFolderTracks.length > 0) {
+                groups.push({
+                    folder: null,
+                    name: 'SIN CARPETA',
+                    color: '#78909c',
+                    tracks: noFolderTracks
+                });
+            }
+        } else {
+            const folder = this.audioFoldersCache.find(f => String(f.id) === String(this.selectedFolderFilter));
+            const tracks = this.sortAudiosByDiscAndTrack(filteredList);
+            if (folder) {
+                groups.push({
+                    folder,
+                    name: folder.nombre,
+                    color: this.normalizeHexColor(folder.color || '#b388ff', '#b388ff'),
+                    tracks
+                });
+            }
+        }
 
-        if (list.length === 0) {
+        if (groups.length === 0 || (this.selectedFolderFilter === 'all' && this.userAudiosCache.length === 0 && !adminMode)) {
             container.innerHTML = adminMode
-                ? '<p class="images-empty-msg">No hay audios en esta carpeta. Presiona "+ SUBIR AUDIO" para añadir uno (máx. 100 MB).</p>'
+                ? '<p class="images-empty-msg">No hay audios en esta carpeta. Presiona "SUBIR AUDIO" para añadir uno (máx. 100 MB).</p>'
                 : '<p class="images-empty-msg">Aún no hay audios disponibles en esta carpeta.</p>';
             return;
         }
 
-        container.innerHTML = list.map(a => {
-            const folder = this.audioFoldersCache.find(f => String(f.id) === String(a.folder_id));
-            const borderColor = folder ? this.escapeHtml(folder.color || '#b388ff') : '#b388ff';
-            const folderBadge = folder
-                ? `<span class="audio-folder-pill" style="color:${borderColor}; border-color:${borderColor}; background:rgba(128,128,160,0.08);">${this.escapeHtml(folder.nombre)}</span>`
+        container.innerHTML = groups.map(group => {
+            const vars = this.buildFolderColorVars(group.color);
+            const editFolderBtn = (adminMode && group.folder)
+                ? `<button type="button" class="btn-folder-header-edit" onclick="app.openFolderModal(${group.folder.id})">${SVG_ICONS.editSm} EDITAR</button>`
                 : '';
 
-            const discNum = parseInt(a.num_disco, 10);
-            const trackNum = parseInt(a.num_cancion, 10);
-            let leftIndexBadge = '';
-            if (!isNaN(discNum) || !isNaN(trackNum)) {
-                const discLabel = !isNaN(discNum) ? `DISCO ${discNum}` : 'PISTA';
-                const trackLabel = !isNaN(trackNum) ? `#${String(trackNum).padStart(2, '0')}` : '—';
-                leftIndexBadge = `
-                    <div class="audio-track-badge" style="border-color:${borderColor};">
-                        <span class="audio-disc-num">${discLabel}</span>
-                        <span class="audio-track-num" style="color:${borderColor};">${trackLabel}</span>
-                    </div>
-                `;
-            }
-
-            const coverHtml = a.portada
-                ? `<img src="${this.photoUrl(a.portada)}" class="audio-cover-img" alt="Portada">`
-                : `<div class="audio-cover-fallback" style="color:${borderColor};">♫</div>`;
-
-            const tagsParts = [
-                a.artista ? `Artista: ${this.escapeHtml(a.artista)}` : '',
-                a.productor ? `Productor: ${this.escapeHtml(a.productor)}` : '',
-                a.album ? `Álbum: ${this.escapeHtml(a.album)}` : '',
-                a.genero ? `Género: ${this.escapeHtml(a.genero)}` : '',
-                a.anio ? `Año: ${this.escapeHtml(a.anio)}` : ''
-            ].filter(Boolean);
-
-            const tagsLine = tagsParts.length > 0 ? tagsParts.join(' • ') : 'Sin etiquetas adicionales';
-            const commentLine = a.comentarios ? `<div class="audio-comment-line">${this.escapeHtml(a.comentarios)}</div>` : '';
-
-            const dlBtnHtml = isLogged
-                ? `<button type="button" class="btn-aud btn-aud-dl" onclick="app.downloadUserAudio(${a.id})">DESCARGAR</button>`
-                : `<button type="button" class="btn-aud btn-aud-dl locked" onclick="app.downloadUserAudio(${a.id})" title="Inicia sesión para descargar">DESCARGAR (SESIÓN)</button>`;
-
-            const adminButtonsHtml = adminMode ? `
-                <button type="button" class="btn-aud btn-aud-edit" onclick="app.openEditAudioModal(${a.id})">ETIQUETAS</button>
-                <button type="button" class="btn-aud btn-aud-del" onclick="app.deleteUserAudio(${a.id})">ELIMINAR</button>
-            ` : '';
+            const tracksHtml = group.tracks.length > 0
+                ? `<div class="audios-list">${group.tracks.map(a => this.renderSingleAudioCardHtml(a, group.folder, adminMode, isLogged)).join('')}</div>`
+                : `<p class="images-empty-msg" style="padding:14px 8px;">Carpeta vacía. Sube una pista y asígnala a "${this.escapeHtml(group.name)}".</p>`;
 
             return `
-                <div class="audio-card" style="border-left-color:${borderColor};">
-                    ${leftIndexBadge}
-                    <div class="audio-cover-wrap" style="border-color:${borderColor};" onclick="app.playUserAudio(${a.id})" title="Reproducir">
-                        ${coverHtml}
-                    </div>
-                    <div class="audio-meta-col">
-                        <div class="audio-title-row">
-                            <span class="audio-title-text">${this.escapeHtml(a.titulo || 'Sin título')}</span>
-                            ${folderBadge}
+                <div class="folder-animated-group" style="${vars}">
+                    <div class="folder-group-header">
+                        <div class="folder-group-title">
+                            ${SVG_ICONS.folder}
+                            <span>${this.escapeHtml(group.name)}</span>
                         </div>
-                        <div class="audio-tags-line">${tagsLine}</div>
-                        ${commentLine}
+                        <div class="folder-group-meta">
+                            <span class="folder-group-count">
+                                ${group.tracks.length} ${group.tracks.length === 1 ? 'pista' : 'pistas'}
+                            </span>
+                            ${editFolderBtn}
+                        </div>
                     </div>
-                    <div class="audio-actions-col">
-                        <button type="button" class="btn-aud btn-aud-play" onclick="app.playUserAudio(${a.id})">▶ REPRODUCIR</button>
-                        ${dlBtnHtml}
-                        ${adminButtonsHtml}
-                    </div>
+                    ${tracksHtml}
                 </div>
             `;
         }).join('');
@@ -2617,12 +2788,13 @@ const app = {
 
     bindCustomAudioPlayer() {
         const player = document.getElementById('mainAudioPlayer');
+        const track = document.getElementById('npProgressTrack');
         if (!player || player.dataset.customBound === '1') return;
         player.dataset.customBound = '1';
 
         const syncPlayBtn = () => {
             const btn = document.getElementById('btnCustomPlayPause');
-            if (btn) btn.innerText = player.paused ? '▶' : '❚❚';
+            if (btn) btn.innerHTML = player.paused ? SVG_ICONS.play : SVG_ICONS.pause;
         };
 
         const syncProgress = () => {
@@ -2639,8 +2811,45 @@ const app = {
 
         const syncMuteBtn = () => {
             const muteBtn = document.getElementById('btnCustomMute');
-            if (muteBtn) muteBtn.innerText = player.muted ? 'MUTE' : 'VOL';
+            if (muteBtn) {
+                muteBtn.innerHTML = player.muted
+                    ? `${SVG_ICONS.volOffSm}<span>MUTE</span>`
+                    : `${SVG_ICONS.volOnSm}<span>VOL</span>`;
+            }
         };
+
+        if (track) {
+            let scrubbing = false;
+            const scrubAtClientX = (clientX) => {
+                if (!isFinite(player.duration) || player.duration <= 0) return;
+                const rect = track.getBoundingClientRect();
+                if (!rect.width) return;
+                const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+                player.currentTime = ratio * player.duration;
+            };
+
+            track.addEventListener('mousedown', (e) => {
+                scrubbing = true;
+                scrubAtClientX(e.clientX);
+            });
+            window.addEventListener('mousemove', (e) => {
+                if (scrubbing) scrubAtClientX(e.clientX);
+            });
+            window.addEventListener('mouseup', () => { scrubbing = false; });
+
+            track.addEventListener('touchstart', (e) => {
+                if (e.touches.length === 1) {
+                    scrubbing = true;
+                    scrubAtClientX(e.touches[0].clientX);
+                }
+            }, { passive: true });
+            track.addEventListener('touchmove', (e) => {
+                if (scrubbing && e.touches.length === 1) {
+                    scrubAtClientX(e.touches[0].clientX);
+                }
+            }, { passive: true });
+            track.addEventListener('touchend', () => { scrubbing = false; });
+        }
 
         player.addEventListener('play', syncPlayBtn);
         player.addEventListener('pause', syncPlayBtn);
@@ -2692,6 +2901,12 @@ const app = {
         document.getElementById('npTitle').innerText = item.titulo || 'Sin título';
         const sub = [item.artista || 'Artista desconocido', item.album || ''].filter(Boolean).join(' • ');
         document.getElementById('npSub').innerText = sub;
+
+        const folder = this.audioFoldersCache.find(f => String(f.id) === String(item.folder_id));
+        const bar = document.getElementById('nowPlayingBar');
+        if (bar) {
+            bar.style.borderColor = folder ? this.normalizeHexColor(folder.color, '#b388ff') : 'var(--lilac-main)';
+        }
     },
 
     playUserAudio(audioId) {
@@ -2803,7 +3018,7 @@ const app = {
                 const titulo = img.titulo ? this.escapeHtml(img.titulo) : 'Imagen subida';
                 return `
                     <div class="image-card">
-                        <img src="${src}" class="image-card-thumb" onclick="app.openLightbox('${img.id}')">
+                        <img src="${src}" class="image-card-thumb" alt="Imagen" onclick="app.openLightbox('${img.id}')">
                         <div class="image-card-body">
                             <div class="image-card-title">${titulo}</div>
                             <div class="image-card-footer">
@@ -3128,13 +3343,13 @@ const app = {
             return `
                 <tr>
                     <td>#${u.id}</td>
-                    <td><img src="${this.photoUrl(u.foto)}" class="table-avatar"></td>
+                    <td><img src="${this.photoUrl(u.foto)}" class="table-avatar" alt="Avatar"></td>
                     <td>${this.escapeHtml(u.nombre)}</td>
                     <td style="color:var(--accent-light);">@${this.escapeHtml(u.user_unico)}</td>
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${statusHtml}</td>
-                    <td>${this.escapeHtml(u.fecha_nac || 'OFICIAL 4.1')}${cumpleText}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'OFICIAL 4.2')}${cumpleText}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
