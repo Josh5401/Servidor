@@ -1,8 +1,10 @@
 const SESSION_KEY = 'logic_system_session_v2';
+const THEME_KEY = 'joshi_archive_theme_mode_v1';
+const SIDEBAR_STATE_KEY = 'joshi_archive_sidebar_state_v1';
 const INACTIVITY_LIMIT_MS = 10 * 60 * 1000; // 10 minutos
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024; // 100 MB máximo por archivo completo
 
-// Icono SVG de audio por defecto (reemplaza la silueta de persona en el panel de subida y reproductor)
+// Icono SVG de audio por defecto
 const AUDIO_DEFAULT_ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">' +
     '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
@@ -16,9 +18,15 @@ const AUDIO_DEFAULT_ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
 );
 
 const app = {
-    currentUser: null,
-    lastView: 'authView',
+    currentUser: null, // null = Modo Invitado
+    lastView: 'userPanelView',
     activeUserTab: 'version',
+    themeMode: 'adaptive', // 'light' | 'dark' | 'adaptive'
+    sidebarState: {
+        collapsed: false,
+        wide: false,
+        width: 285
+    },
     tempAuth: null,
     usersCache: [],
     serverNow: Math.floor(Date.now() / 1000),
@@ -56,7 +64,8 @@ const app = {
     currentAudioCoverData: '',
     currentPlayingAudio: null,
 
-    // Estado de YouTube y Comentarios
+    // Estado de Sobre Mí, YouTube y Comentarios
+    aboutTextCache: '',
     youtubeVideosCache: [],
     feedbackCache: [],
 
@@ -73,15 +82,196 @@ const app = {
     },
 
     async init() {
-        console.log("Joshi Archive Beta 261412.2 Online");
+        console.log("Joshi Archive DEV B4A Online (Modo Invitado activo)");
+        this.initTheme();
+        this.initSidebarControls();
         this.applyVersionColors();
         this.bindCropperEvents();
         this.bindActivityListeners();
+
         const coverPrev = document.getElementById('audioCoverPreview');
         if (coverPrev) coverPrev.src = AUDIO_DEFAULT_ICON;
         const npCov = document.getElementById('npCover');
         if (npCov) npCov.src = AUDIO_DEFAULT_ICON;
-        await this.restoreSessionIfValid();
+
+        const restored = await this.restoreSessionIfValid();
+        if (!restored) {
+            await this.enterGuestMode();
+        }
+    },
+
+    /* --- TEMAS: BLANCO, OSCURO Y ADAPTATIVO --- */
+    initTheme() {
+        let saved = 'adaptive';
+        try {
+            const raw = localStorage.getItem(THEME_KEY);
+            if (raw === 'light' || raw === 'dark' || raw === 'adaptive') saved = raw;
+        } catch (e) {}
+
+        this.setThemeMode(saved, false);
+
+        if (window.matchMedia) {
+            const mq = window.matchMedia('(prefers-color-scheme: light)');
+            const onSysChange = () => {
+                if (this.themeMode === 'adaptive') {
+                    this.applyThemeVisuals();
+                }
+            };
+            if (typeof mq.addEventListener === 'function') {
+                mq.addEventListener('change', onSysChange);
+            } else if (typeof mq.addListener === 'function') {
+                mq.addListener(onSysChange);
+            }
+        }
+    },
+
+    setThemeMode(mode, persist = true) {
+        if (!['light', 'dark', 'adaptive'].includes(mode)) mode = 'adaptive';
+        this.themeMode = mode;
+        if (persist) {
+            try { localStorage.setItem(THEME_KEY, mode); } catch (e) {}
+        }
+        this.applyThemeVisuals();
+    },
+
+    applyThemeVisuals() {
+        const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+        const useLight = this.themeMode === 'light' || (this.themeMode === 'adaptive' && prefersLight);
+
+        document.body.classList.toggle('light-mode', useLight);
+
+        document.getElementById('btnThemeLight')?.classList.toggle('active', this.themeMode === 'light');
+        document.getElementById('btnThemeDark')?.classList.toggle('active', this.themeMode === 'dark');
+        document.getElementById('btnThemeAuto')?.classList.toggle('active', this.themeMode === 'adaptive');
+
+        const label = document.getElementById('themeActiveLabel');
+        if (label) {
+            if (this.themeMode === 'light') label.innerText = 'BLANCO';
+            else if (this.themeMode === 'dark') label.innerText = 'OSCURO';
+            else label.innerText = useLight ? 'ADAPTATIVO (BLANCO)' : 'ADAPTATIVO (OSCURO)';
+        }
+    },
+
+    /* --- MENÚ DE USUARIO DESLIZABLE Y EXPANDIBLE CON ADAPTACIÓN AUTOMÁTICA --- */
+    initSidebarControls() {
+        try {
+            const raw = localStorage.getItem(SIDEBAR_STATE_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                this.sidebarState.collapsed = Boolean(parsed.collapsed);
+                this.sidebarState.wide = Boolean(parsed.wide);
+                if (typeof parsed.width === 'number' && parsed.width >= 200 && parsed.width <= 440) {
+                    this.sidebarState.width = parsed.width;
+                }
+            }
+        } catch (e) {}
+
+        this.applySidebarLayout();
+        this.bindSidebarResizer();
+    },
+
+    saveSidebarState() {
+        try {
+            localStorage.setItem(SIDEBAR_STATE_KEY, JSON.stringify(this.sidebarState));
+        } catch (e) {}
+    },
+
+    applySidebarLayout() {
+        const dash = document.getElementById('userPanelView');
+        const collapseBtn = document.getElementById('btnCollapseSidebar');
+        const expandBtn = document.getElementById('btnExpandSidebar');
+        if (!dash) return;
+
+        const targetWidth = this.sidebarState.wide ? Math.max(355, this.sidebarState.width) : this.sidebarState.width;
+        document.documentElement.style.setProperty('--sidebar-width', `${targetWidth}px`);
+
+        dash.classList.toggle('sidebar-collapsed', this.sidebarState.collapsed);
+        dash.classList.toggle('sidebar-wide', this.sidebarState.wide && !this.sidebarState.collapsed);
+
+        if (collapseBtn) {
+            collapseBtn.innerHTML = this.sidebarState.collapsed
+                ? '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>'
+                : '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>';
+            collapseBtn.title = this.sidebarState.collapsed
+                ? 'Abrir menú lateral'
+                : 'Cerrar expansión del menú (adaptar contenido)';
+        }
+        if (expandBtn) {
+            expandBtn.innerHTML = this.sidebarState.wide
+                ? '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3.41 16.71 8.7 20 12h-8V4l3.29 3.29L20.59 2 22 3.41zM3.41 22l5.29-5.29L12 20v-8H4l3.29 3.29L2 20.59 3.41 22z"/></svg>'
+                : '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11V3h-8l3.29 3.29-10 10L3 13v8h8l-3.29-3.29 10-10z"/></svg>';
+            expandBtn.title = this.sidebarState.wide
+                ? 'Restaurar ancho estándar'
+                : 'Expandir menú para ver texto completo';
+        }
+    },
+
+    toggleCollapseSidebar() {
+        this.sidebarState.collapsed = !this.sidebarState.collapsed;
+        this.applySidebarLayout();
+        this.saveSidebarState();
+    },
+
+    toggleWideSidebar() {
+        if (this.sidebarState.collapsed) {
+            this.sidebarState.collapsed = false;
+            this.sidebarState.wide = true;
+        } else {
+            this.sidebarState.wide = !this.sidebarState.wide;
+        }
+        if (this.sidebarState.wide && this.sidebarState.width < 355) {
+            this.sidebarState.width = 360;
+        } else if (!this.sidebarState.wide && this.sidebarState.width >= 355) {
+            this.sidebarState.width = 285;
+        }
+        this.applySidebarLayout();
+        this.saveSidebarState();
+    },
+
+    bindSidebarResizer() {
+        const resizer = document.getElementById('sidebarResizer');
+        const dash = document.getElementById('userPanelView');
+        if (!resizer || !dash) return;
+
+        let active = false;
+
+        const onMove = (clientX) => {
+            if (!active) return;
+            if (clientX < 135) {
+                this.sidebarState.collapsed = true;
+                this.sidebarState.wide = false;
+            } else {
+                const clamped = Math.max(210, Math.min(440, Math.round(clientX)));
+                this.sidebarState.collapsed = false;
+                this.sidebarState.width = clamped;
+                this.sidebarState.wide = clamped >= 340;
+            }
+            this.applySidebarLayout();
+        };
+
+        const onEnd = () => {
+            if (!active) return;
+            active = false;
+            dash.classList.remove('resizing');
+            this.saveSidebarState();
+        };
+
+        resizer.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            active = true;
+            dash.classList.add('resizing');
+        });
+        window.addEventListener('mousemove', (e) => onMove(e.clientX));
+        window.addEventListener('mouseup', onEnd);
+
+        resizer.addEventListener('touchstart', () => {
+            active = true;
+            dash.classList.add('resizing');
+        }, { passive: true });
+        window.addEventListener('touchmove', (e) => {
+            if (active && e.touches.length === 1) onMove(e.touches[0].clientX);
+        }, { passive: true });
+        window.addEventListener('touchend', onEnd);
     },
 
     async postJson(url, payload) {
@@ -139,6 +329,7 @@ const app = {
     /* --- CÓDIGO DE COLORES POR TIPO DE VERSIÓN --- */
     getVersionTier(text) {
         const str = String(text || '').toLowerCase();
+        if (str.includes('dev')) return 'ver-dev';
         if (str.includes('oficial') || str.includes('official')) return 'ver-official';
         if (str.includes('beta') && /\d{4,}/.test(str)) return 'ver-lilac';
         if (str.includes('beta') && /\d+\.\d+/.test(str)) return 'ver-subbeta';
@@ -153,6 +344,36 @@ const app = {
             item.classList.remove('ver-official', 'ver-beta', 'ver-subbeta', 'ver-lilac');
             item.classList.add(tier);
         });
+    },
+
+    /* --- MODO INVITADO POR DEFECTO EN INICIO --- */
+    async enterGuestMode() {
+        this.currentUser = null;
+        this.updateProfileUI();
+        this.updateSectionAccessUI();
+        document.getElementById('adminView')?.classList.add('hidden');
+        document.getElementById('userPanelView')?.classList.remove('hidden');
+        this.lastView = 'userPanelView';
+        this.userTab(this.activeUserTab || 'version');
+    },
+
+    updateSectionAccessUI() {
+        const isLogged = Boolean(this.currentUser);
+        const adminMode = this.isAdmin();
+
+        // Imágenes subidas (requiere cuenta)
+        document.getElementById('imagesGuestLock')?.classList.toggle('hidden', isLogged);
+        document.getElementById('imagesUserWorkspace')?.classList.toggle('hidden', !isLogged);
+
+        // Comentarios y sugerencias (lectura pública, publicación requiere cuenta)
+        document.getElementById('feedbackGuestPrompt')?.classList.toggle('hidden', isLogged);
+        document.getElementById('feedbackAuthForm')?.classList.toggle('hidden', !isLogged);
+
+        // Editor de Sobre Mí (solo admin)
+        document.getElementById('aboutAdminEditorBox')?.classList.toggle('hidden', !adminMode);
+
+        // Botones de gestión de Audio (solo admin)
+        document.getElementById('audioAdminTopActions')?.classList.toggle('hidden', !adminMode);
     },
 
     /* --- PERSISTENCIA DE SESIÓN Y CIERRE POR 10 MIN DE INACTIVIDAD --- */
@@ -213,13 +434,13 @@ const app = {
 
     async restoreSessionIfValid() {
         const state = this.readSessionState();
-        if (!state || !state.user) return;
+        if (!state || !state.user) return false;
 
         const elapsed = Date.now() - (state.lastActivity || 0);
         if (elapsed >= INACTIVITY_LIMIT_MS) {
             this.clearSessionState();
             this.showSessionNotice("La sesión anterior se cerró automáticamente por 10 minutos de inactividad.");
-            return;
+            return false;
         }
 
         this.currentUser = state.user;
@@ -227,6 +448,7 @@ const app = {
         this.lastActivityWrite = Date.now();
         this.saveSessionState(true);
         await this.sync(true);
+        return true;
     },
 
     showSessionNotice(msg) {
@@ -241,31 +463,27 @@ const app = {
         box.classList.remove('hidden');
     },
 
-    logout(reason = 'manual') {
+    async logout(reason = 'manual') {
         this.clearSessionState();
         this.currentUser = null;
-        this.audioFoldersCache = [];
-        this.userAudiosCache = [];
-        this.feedbackCache = [];
         this.currentPlayingAudio = null;
         if (this.pingTimer) clearInterval(this.pingTimer);
         if (this.usersRefreshTimer) clearInterval(this.usersRefreshTimer);
         if (this.inactivityTimer) clearInterval(this.inactivityTimer);
 
-        const player = document.getElementById('mainAudioPlayer');
-        if (player) { player.pause(); player.src = ''; }
-        document.getElementById('nowPlayingBar')?.classList.add('hidden');
-
-        ['settingsView', 'adminView', 'userPanelView', 'topIcon', 'avatarCropperModal', 'imageLightbox', 'folderModal', 'audioModal'].forEach(id => {
+        ['avatarCropperModal', 'imageLightbox', 'folderModal', 'audioModal'].forEach(id => {
             document.getElementById(id)?.classList.add('hidden');
         });
-        document.getElementById('authView')?.classList.remove('hidden');
+
         this.closeReg();
+        await this.enterGuestMode();
 
         if (reason === 'inactivity') {
-            this.showSessionNotice("Tu sesión se cerró por 10 minutos de inactividad.");
+            this.showSessionNotice("Tu sesión se cerró por 10 minutos de inactividad. Ahora estás en modo invitado.");
+            this.view('settings');
         } else {
             this.showSessionNotice("");
+            document.getElementById('settingsView')?.classList.add('hidden');
         }
     },
 
@@ -520,7 +738,7 @@ const app = {
         }, 'image/jpeg', 0.88);
     },
 
-    /* --- REGISTRO --- */
+    /* --- REGISTRO DENTRO DE PERFIL --- */
     openReg() {
         const regBox = document.getElementById('regBox');
         if (!regBox) return;
@@ -567,7 +785,7 @@ const app = {
             password,
             user_unico: apodo,
             cumpleanos,
-            fecha_nac: 'BETA 261412.2'
+            fecha_nac: 'DEV B4A'
         };
 
         try {
@@ -611,10 +829,12 @@ const app = {
         return res;
     },
 
-    /* --- INICIO DE SESIÓN Y SINCRONIZACIÓN --- */
+    /* --- INICIO DE SESIÓN DESDE PERFIL Y SINCRONIZACIÓN --- */
     async login(isFromReg = false) {
         const email = isFromReg ? this.tempAuth.email : document.getElementById('email').value.trim().toLowerCase();
         const password = isFromReg ? this.tempAuth.pass : document.getElementById('pass').value;
+        if (!email || !password) return alert("Escribe tu correo y contraseña.");
+
         const res = await fetch('/api/login', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -631,12 +851,12 @@ const app = {
                 user_unico: res.user_unico || '',
                 cumpleanos: res.cumpleanos || ''
             };
-            this.activeUserTab = 'version';
             this.lastActivityWrite = Date.now();
             this.saveSessionState(true);
+            document.getElementById('settingsView')?.classList.add('hidden');
             await this.sync(false);
         } else {
-            alert("Error de acceso");
+            alert("Error de acceso: verifica tu correo o contraseña.");
         }
     },
 
@@ -665,34 +885,101 @@ const app = {
     },
 
     updateProfileUI() {
-        if (!this.currentUser) return;
+        const isLogged = Boolean(this.currentUser);
+        const guestBox = document.getElementById('guestAuthSection');
+        const loggedBox = document.getElementById('loggedProfileActions');
+        const cumpleEl = document.getElementById('setCumple');
+        const rolePill = document.getElementById('sidebarRolePill');
+        const switchAdminBtn = document.getElementById('btnSwitchAdminView');
+
+        if (!isLogged) {
+            document.getElementById('topIcon').src = '/uploads/default.png';
+            document.getElementById('cornerUserName').innerText = 'INVITADO';
+            document.getElementById('cornerUserSub').innerText = 'PERFIL / ENTRAR';
+
+            document.getElementById('setFoto').src = '/uploads/default.png';
+            document.getElementById('setNombre').innerText = 'Invitado';
+            document.getElementById('setApodo').innerText = '@invitado • Modo lectura';
+            document.getElementById('setUserRank').innerText = 'MODO INVITADO';
+            if (cumpleEl) cumpleEl.classList.add('hidden');
+            if (rolePill) rolePill.innerText = 'INVITADO';
+
+            guestBox?.classList.remove('hidden');
+            loggedBox?.classList.add('hidden');
+            switchAdminBtn?.classList.add('hidden');
+            return;
+        }
+
         const path = this.photoUrl(this.currentUser.foto);
         document.getElementById('topIcon').src = path;
+        document.getElementById('cornerUserName').innerText = this.currentUser.nombre;
+        document.getElementById('cornerUserSub').innerText = this.currentUser.user_unico ? `@${this.currentUser.user_unico}` : this.currentUser.tipo.toUpperCase();
+
         document.getElementById('setFoto').src = path;
         document.getElementById('setNombre').innerText = this.currentUser.nombre;
         document.getElementById('setApodo').innerText = this.currentUser.user_unico ? `@${this.currentUser.user_unico}` : '@usuario';
-        document.getElementById('setCumple').innerText = `Cumpleaños: ${this.formatBirthday(this.currentUser.cumpleanos)}`;
+        if (cumpleEl) {
+            cumpleEl.innerText = `Cumpleaños: ${this.formatBirthday(this.currentUser.cumpleanos)}`;
+            cumpleEl.classList.remove('hidden');
+        }
         document.getElementById('setUserRank').innerText = this.currentUser.tipo.toUpperCase();
+        if (rolePill) rolePill.innerText = this.isAdmin() ? 'ADMIN' : 'USUARIO';
+
+        guestBox?.classList.add('hidden');
+        loggedBox?.classList.remove('hidden');
+
+        if (switchAdminBtn) {
+            if (this.isAdmin()) {
+                switchAdminBtn.classList.remove('hidden');
+                switchAdminBtn.innerText = this.lastView === 'adminView'
+                    ? 'IR A MENÚ DE USUARIO'
+                    : 'IR A PANEL DE ADMINISTRADOR';
+            } else {
+                switchAdminBtn.classList.add('hidden');
+            }
+        }
+    },
+
+    handleProfileAvatarClick() {
+        if (this.currentUser) {
+            this.openEditProfile();
+        }
     },
 
     async sync(isRefreshRestore = false) {
-        document.getElementById('topIcon').classList.remove('hidden');
         this.updateProfileUI();
-        document.getElementById('authView').classList.add('hidden');
+        this.updateSectionAccessUI();
         this.startInactivityWatcher();
         await this.startHeartbeat();
+
         if (this.currentUser.tipo === 'admin') {
             this.view('admin');
             this.loadCode();
         } else {
             this.view('userPanel');
-            this.userTab(isRefreshRestore ? (this.activeUserTab || 'version') : 'version');
+            this.userTab(isRefreshRestore ? (this.activeUserTab || 'version') : (this.activeUserTab || 'version'));
+        }
+    },
+
+    openUserDashboardAsAdmin() {
+        this.view('userPanel');
+        this.userTab(this.activeUserTab || 'version');
+    },
+
+    toggleAdminUserView() {
+        if (!this.isAdmin()) return;
+        document.getElementById('settingsView')?.classList.add('hidden');
+        if (this.lastView === 'adminView') {
+            this.openUserDashboardAsAdmin();
+        } else {
+            this.view('admin');
+            this.loadCode();
         }
     },
 
     view(v) {
         if (v !== 'settings' && v !== 'back') {
-            ['authView', 'adminView', 'userPanelView'].forEach(id => document.getElementById(id).classList.add('hidden'));
+            ['adminView', 'userPanelView'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
         }
         if (v === 'settings') {
             this.closeEditProfile();
@@ -709,7 +996,8 @@ const app = {
         } else if (v === 'back') {
             this.closeEditProfile();
             document.getElementById('settingsView').classList.add('hidden');
-            document.getElementById(this.lastView).classList.remove('hidden');
+            const target = document.getElementById(this.lastView) || document.getElementById('userPanelView');
+            target?.classList.remove('hidden');
         }
     },
 
@@ -792,6 +1080,7 @@ const app = {
         const tabs = {
             version: { btn: 'navVersion', sec: 'userSecVersion' },
             about: { btn: 'navAbout', sec: 'userSecAbout' },
+            socials: { btn: 'navSocials', sec: 'userSecSocials' },
             youtube: { btn: 'navYoutube', sec: 'userSecYoutube' },
             notes: { btn: 'navNotes', sec: 'userSecNotes' },
             images: { btn: 'navImages', sec: 'userSecImages' },
@@ -809,9 +1098,18 @@ const app = {
         document.getElementById(tabs[tab].btn)?.classList.add('active');
         document.getElementById(tabs[tab].sec)?.classList.remove('hidden');
 
-        if (tab === 'youtube') this.loadYoutubeFeed(false);
+        this.updateSectionAccessUI();
+
+        if (tab === 'about') {
+            this.mountWorkspace('sharedAboutWorkspace', 'userSecAbout');
+            this.loadAboutMe();
+        }
+        if (tab === 'youtube') {
+            this.mountWorkspace('sharedYoutubeWorkspace', 'userSecYoutube');
+            this.loadYoutubeFeed(false);
+        }
         if (tab === 'notes') this.renderNotes();
-        if (tab === 'images') this.loadUserImages();
+        if (tab === 'images' && this.currentUser) this.loadUserImages();
         if (tab === 'audio') {
             this.mountWorkspace('sharedAudioWorkspace', 'userSecAudio');
             this.loadAudioWorkspace();
@@ -819,6 +1117,47 @@ const app = {
         if (tab === 'feedback') {
             this.mountWorkspace('sharedFeedbackWorkspace', 'userSecFeedback');
             this.loadFeedbackList();
+        }
+    },
+
+    /* --- SOBRE MÍ (PÚBLICO EN LECTURA, EDITABLE POR ADMIN) --- */
+    async loadAboutMe() {
+        const box = document.getElementById('aboutMeContent');
+        const textarea = document.getElementById('aboutAdminTextarea');
+        try {
+            const res = await this.postJson('/api/about/get', {});
+            if (res.status === 'success') {
+                this.aboutTextCache = res.content || '';
+                if (box) box.textContent = this.aboutTextCache;
+                if (textarea) textarea.value = this.aboutTextCache;
+            }
+        } catch (e) {}
+    },
+
+    async saveAboutMe() {
+        if (!this.isAdmin()) return;
+        const textarea = document.getElementById('aboutAdminTextarea');
+        const btn = document.getElementById('btnSaveAbout');
+        const content = textarea ? textarea.value : '';
+
+        if (btn) { btn.disabled = true; btn.innerText = "GUARDANDO..."; }
+        try {
+            const res = await this.postJson('/api/about/save', {
+                correo: this.currentUser.correo,
+                content
+            });
+            if (res.status === 'success') {
+                this.aboutTextCache = content;
+                const box = document.getElementById('aboutMeContent');
+                if (box) box.textContent = content;
+                alert("Sección Sobre Mí actualizada.");
+            } else {
+                alert("Error: " + (res.message || "No se pudo guardar"));
+            }
+        } catch (e) {
+            alert("Error de conexión al guardar Sobre Mí.");
+        } finally {
+            if (btn) { btn.disabled = false; btn.innerText = "GUARDAR SOBRE MÍ"; }
         }
     },
 
@@ -866,7 +1205,7 @@ const app = {
         `).join('')}</div>`;
     },
 
-    /* --- COMENTARIOS Y SUGERENCIAS (USUARIOS PUBLICAN, ADMIN RESPONDE UNO POR UNO) --- */
+    /* --- COMENTARIOS Y SUGERENCIAS (INVITADOS LEEN, USUARIOS PUBLICAN, ADMIN RESPONDE) --- */
     async loadFeedbackList() {
         const container = document.getElementById('feedbackListContainer');
         if (container && this.feedbackCache.length === 0) {
@@ -882,7 +1221,10 @@ const app = {
     },
 
     async submitFeedback() {
-        if (!this.currentUser) return;
+        if (!this.currentUser) {
+            this.view('settings');
+            return;
+        }
         const categoria = document.getElementById('feedbackCategory')?.value || 'Sugerencia';
         const mensaje = (document.getElementById('feedbackMessageInput')?.value || '').trim();
         if (!mensaje) return alert("Escribe un comentario o sugerencia antes de publicar.");
@@ -990,7 +1332,7 @@ const app = {
                         <div class="feedback-author">
                             <img src="${this.photoUrl(item.foto)}" class="feedback-avatar">
                             <div>
-                                <div class="feedback-author-name">${this.escapeHtml(item.nombre || 'Usuario')} <span style="color:var(--blue-light); font-family:monospace; font-size:0.8rem;">${item.user_unico ? '@' + this.escapeHtml(item.user_unico) : ''}</span></div>
+                                <div class="feedback-author-name">${this.escapeHtml(item.nombre || 'Usuario')} <span style="color:var(--accent-light); font-family:monospace; font-size:0.8rem;">${item.user_unico ? '@' + this.escapeHtml(item.user_unico) : ''}</span></div>
                                 <div class="feedback-author-sub">${this.escapeHtml(item.created_at || '')}</div>
                             </div>
                         </div>
@@ -1007,9 +1349,8 @@ const app = {
         }).join('');
     },
 
-    /* --- GESTOR DE AUDIO COMPARTIDO (ADMIN GESTIONA, TODOS REPRODUCEN Y DESCARGAN) --- */
+    /* --- GESTOR DE AUDIO COMPARTIDO (INVITADOS Y USUARIOS REPRODUCEN Y DESCARGAN, ADMIN GESTIONA) --- */
     async loadAudioWorkspace() {
-        if (!this.currentUser) return;
         const topActions = document.getElementById('audioAdminTopActions');
         if (topActions) topActions.classList.toggle('hidden', !this.isAdmin());
 
@@ -1020,7 +1361,7 @@ const app = {
 
     async loadAudioFolders() {
         try {
-            const res = await this.postJson('/api/audio_folders/list', { correo: this.currentUser.correo });
+            const res = await this.postJson('/api/audio_folders/list', { correo: this.currentUser?.correo || '' });
             if (res.status === 'success') {
                 this.audioFoldersCache = res.folders || [];
             }
@@ -1033,7 +1374,7 @@ const app = {
             container.innerHTML = '<p class="images-empty-msg">Cargando biblioteca de audio...</p>';
         }
         try {
-            const res = await this.postJson('/api/user_audios/list', { correo: this.currentUser.correo });
+            const res = await this.postJson('/api/user_audios/list', { correo: this.currentUser?.correo || '' });
             if (res.status === 'success') {
                 this.userAudiosCache = res.audios || [];
             }
@@ -1049,11 +1390,11 @@ const app = {
         const noneActive = this.selectedFolderFilter === 'none' ? 'active' : '';
 
         let html = `
-            <div class="folder-chip ${allActive}" style="border-color:${allActive ? '#b388ff' : '#333'};" onclick="app.selectAudioFolder('all')">
+            <div class="folder-chip ${allActive}" style="border-color:${allActive ? '#b388ff' : 'var(--card-border)'};" onclick="app.selectAudioFolder('all')">
                 <span class="folder-dot" style="background:#b388ff;"></span>
                 <span>TODAS (${this.userAudiosCache.length})</span>
             </div>
-            <div class="folder-chip ${noneActive}" style="border-color:${noneActive ? '#888' : '#333'};" onclick="app.selectAudioFolder('none')">
+            <div class="folder-chip ${noneActive}" style="border-color:${noneActive ? '#888' : 'var(--card-border)'};" onclick="app.selectAudioFolder('none')">
                 <span class="folder-dot" style="background:#666;"></span>
                 <span>SIN CARPETA</span>
             </div>
@@ -1309,7 +1650,6 @@ const app = {
         const bytes = new Uint8Array(buf);
         const view = new DataView(buf);
 
-        // 1. ID3v2 (MP3)
         if (bytes.length > 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
             const verMajor = bytes[3];
             const tagSize = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
@@ -1377,7 +1717,6 @@ const app = {
             }
         }
 
-        // 2. FLAC (fLaC)
         if (bytes.length > 8 && bytes[0] === 0x66 && bytes[1] === 0x4C && bytes[2] === 0x61 && bytes[3] === 0x43) {
             let pos = 4;
             const utf8 = new TextDecoder('utf-8');
@@ -1670,7 +2009,7 @@ const app = {
             const folder = this.audioFoldersCache.find(f => String(f.id) === String(a.folder_id));
             const borderColor = folder ? this.escapeHtml(folder.color || '#b388ff') : '#b388ff';
             const folderBadge = folder
-                ? `<span class="audio-folder-pill" style="color:${borderColor}; border-color:${borderColor}; background:rgba(255,255,255,0.05);">${this.escapeHtml(folder.nombre)}</span>`
+                ? `<span class="audio-folder-pill" style="color:${borderColor}; border-color:${borderColor}; background:rgba(128,128,160,0.08);">${this.escapeHtml(folder.nombre)}</span>`
                 : '';
 
             const discNum = parseInt(a.num_disco, 10);
@@ -1987,7 +2326,7 @@ const app = {
         const container = document.getElementById('notesList');
         const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]');
         if (notes.length === 0) {
-            container.innerHTML = '<p style="color:#777; font-family:monospace; grid-column:1/-1; text-align:center; padding:15px;">Aún no tienes notas guardadas.</p>';
+            container.innerHTML = '<p style="color:var(--text-muted); font-family:monospace; grid-column:1/-1; text-align:center; padding:15px;">Aún no tienes notas guardadas.</p>';
             return;
         }
         container.innerHTML = notes.map(n => `
@@ -2010,11 +2349,15 @@ const app = {
         const editorBox = document.getElementById('codeEditorContainer');
         const usersBox = document.getElementById('usersListContainer');
         const audioBox = document.getElementById('adminAudioContainer');
+        const aboutBox = document.getElementById('adminAboutContainer');
+        const ytBox = document.getElementById('adminYoutubeContainer');
         const feedbackBox = document.getElementById('adminFeedbackContainer');
 
         editorBox.classList.add('hidden');
         usersBox.classList.add('hidden');
         audioBox.classList.add('hidden');
+        aboutBox?.classList.add('hidden');
+        ytBox?.classList.add('hidden');
         feedbackBox?.classList.add('hidden');
 
         if (file !== 'users' && this.usersRefreshTimer) {
@@ -2041,9 +2384,25 @@ const app = {
             return;
         }
 
+        if (file === 'about') {
+            aboutBox.classList.remove('hidden');
+            this.mountWorkspace('sharedAboutWorkspace', 'adminAboutContainer');
+            this.updateSectionAccessUI();
+            await this.loadAboutMe();
+            return;
+        }
+
+        if (file === 'youtube') {
+            ytBox.classList.remove('hidden');
+            this.mountWorkspace('sharedYoutubeWorkspace', 'adminYoutubeContainer');
+            await this.loadYoutubeFeed(false);
+            return;
+        }
+
         if (file === 'feedback') {
             feedbackBox.classList.remove('hidden');
             this.mountWorkspace('sharedFeedbackWorkspace', 'adminFeedbackContainer');
+            this.updateSectionAccessUI();
             await this.loadFeedbackList();
             return;
         }
@@ -2129,11 +2488,11 @@ const app = {
                     <td>#${u.id}</td>
                     <td><img src="${this.photoUrl(u.foto)}" class="table-avatar"></td>
                     <td>${this.escapeHtml(u.nombre)}</td>
-                    <td style="color:var(--blue-light);">@${this.escapeHtml(u.user_unico)}</td>
+                    <td style="color:var(--accent-light);">@${this.escapeHtml(u.user_unico)}</td>
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${statusHtml}</td>
-                    <td>${this.escapeHtml(u.fecha_nac || 'BETA 261412.2')}${cumpleText}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'DEV B4A')}${cumpleText}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
@@ -2169,7 +2528,7 @@ const app = {
 
     async save() {
         const file = document.getElementById('fileSel').value;
-        if (file === 'users' || file === 'audio' || file === 'feedback') return;
+        if (['users', 'audio', 'about', 'youtube', 'feedback'].includes(file)) return;
         const content = document.getElementById('editor').value;
         const res = await this.postJson('/api/admin/save_file', { file, content });
         if (res.status === 'success') {
