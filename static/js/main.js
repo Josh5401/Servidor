@@ -17,6 +17,8 @@ const AUDIO_DEFAULT_ICON = "data:image/svg+xml;utf8," + encodeURIComponent(
     '</svg>'
 );
 
+const DRIVE_FOLDER_PALETTE = ['#00e676', '#2d5bff', '#ff3b3b', '#b388ff', '#ffab00', '#00e5ff', '#ff4081'];
+
 const app = {
     currentUser: null, // null = Modo Invitado
     lastView: 'userPanelView',
@@ -25,7 +27,8 @@ const app = {
     sidebarState: {
         collapsed: false,
         wide: false,
-        width: 285
+        width: 285,
+        mobileWidth: 152
     },
     tempAuth: null,
     usersCache: [],
@@ -64,6 +67,11 @@ const app = {
     currentAudioCoverData: '',
     currentPlayingAudio: null,
 
+    // Estado del módulo de Google Drive (Enlaces adaptados por nombre de carpeta)
+    driveLinksCache: [],
+    selectedDriveFolderFilter: 'all', // 'all' | normalized_folder_name
+    selectedDriveColor: '#00e676',
+
     // Estado de Sobre Mí, YouTube y Comentarios
     aboutTextCache: '',
     youtubeVideosCache: [],
@@ -71,6 +79,10 @@ const app = {
 
     isAdmin() {
         return String(this.currentUser?.tipo || '').toLowerCase() === 'admin';
+    },
+
+    isMobileViewport() {
+        return window.innerWidth <= 768;
     },
 
     mountWorkspace(workspaceId, targetId) {
@@ -82,7 +94,7 @@ const app = {
     },
 
     async init() {
-        console.log("Joshi Archive DEV B4A Online (Modo Invitado activo)");
+        console.log("Joshi Archive OFICIAL 4 Online (Modo Invitado activo)");
         this.initTheme();
         this.initSidebarControls();
         this.applyVersionColors();
@@ -152,7 +164,7 @@ const app = {
         }
     },
 
-    /* --- MENÚ DE USUARIO DESLIZABLE Y EXPANDIBLE CON ADAPTACIÓN AUTOMÁTICA --- */
+    /* --- MENÚ LATERAL DESLIZABLE Y EXPANDIBLE (COMPUTADORA Y TELÉFONO ADAPTATIVO) --- */
     initSidebarControls() {
         try {
             const raw = localStorage.getItem(SIDEBAR_STATE_KEY);
@@ -163,11 +175,15 @@ const app = {
                 if (typeof parsed.width === 'number' && parsed.width >= 200 && parsed.width <= 440) {
                     this.sidebarState.width = parsed.width;
                 }
+                if (typeof parsed.mobileWidth === 'number' && parsed.mobileWidth >= 120 && parsed.mobileWidth <= 240) {
+                    this.sidebarState.mobileWidth = parsed.mobileWidth;
+                }
             }
         } catch (e) {}
 
         this.applySidebarLayout();
         this.bindSidebarResizer();
+        window.addEventListener('resize', () => this.applySidebarLayout());
     },
 
     saveSidebarState() {
@@ -182,8 +198,18 @@ const app = {
         const expandBtn = document.getElementById('btnExpandSidebar');
         if (!dash) return;
 
-        const targetWidth = this.sidebarState.wide ? Math.max(355, this.sidebarState.width) : this.sidebarState.width;
-        document.documentElement.style.setProperty('--sidebar-width', `${targetWidth}px`);
+        if (this.isMobileViewport()) {
+            const defaultMob = window.innerWidth <= 420 ? 136 : 152;
+            const baseMob = this.sidebarState.mobileWidth || defaultMob;
+            const maxMob = Math.min(230, Math.round(window.innerWidth * 0.64));
+            const targetMob = this.sidebarState.wide
+                ? Math.min(215, Math.round(window.innerWidth * 0.6))
+                : Math.min(baseMob, maxMob);
+            document.documentElement.style.setProperty('--mobile-sidebar-width', `${targetMob}px`);
+        } else {
+            const targetWidth = this.sidebarState.wide ? Math.max(355, this.sidebarState.width) : this.sidebarState.width;
+            document.documentElement.style.setProperty('--sidebar-width', `${targetWidth}px`);
+        }
 
         dash.classList.toggle('sidebar-collapsed', this.sidebarState.collapsed);
         dash.classList.toggle('sidebar-wide', this.sidebarState.wide && !this.sidebarState.collapsed);
@@ -194,7 +220,7 @@ const app = {
                 : '<svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>';
             collapseBtn.title = this.sidebarState.collapsed
                 ? 'Abrir menú lateral'
-                : 'Cerrar expansión del menú (adaptar contenido)';
+                : 'Contraer menú lateral (solo iconos)';
         }
         if (expandBtn) {
             expandBtn.innerHTML = this.sidebarState.wide
@@ -219,10 +245,12 @@ const app = {
         } else {
             this.sidebarState.wide = !this.sidebarState.wide;
         }
-        if (this.sidebarState.wide && this.sidebarState.width < 355) {
-            this.sidebarState.width = 360;
-        } else if (!this.sidebarState.wide && this.sidebarState.width >= 355) {
-            this.sidebarState.width = 285;
+        if (!this.isMobileViewport()) {
+            if (this.sidebarState.wide && this.sidebarState.width < 355) {
+                this.sidebarState.width = 360;
+            } else if (!this.sidebarState.wide && this.sidebarState.width >= 355) {
+                this.sidebarState.width = 285;
+            }
         }
         this.applySidebarLayout();
         this.saveSidebarState();
@@ -237,14 +265,27 @@ const app = {
 
         const onMove = (clientX) => {
             if (!active) return;
-            if (clientX < 135) {
-                this.sidebarState.collapsed = true;
-                this.sidebarState.wide = false;
+            if (this.isMobileViewport()) {
+                if (clientX < 88) {
+                    this.sidebarState.collapsed = true;
+                    this.sidebarState.wide = false;
+                } else {
+                    const maxMob = Math.min(230, Math.round(window.innerWidth * 0.66));
+                    const clamped = Math.max(122, Math.min(maxMob, Math.round(clientX)));
+                    this.sidebarState.collapsed = false;
+                    this.sidebarState.mobileWidth = clamped;
+                    this.sidebarState.wide = clamped >= 182;
+                }
             } else {
-                const clamped = Math.max(210, Math.min(440, Math.round(clientX)));
-                this.sidebarState.collapsed = false;
-                this.sidebarState.width = clamped;
-                this.sidebarState.wide = clamped >= 340;
+                if (clientX < 135) {
+                    this.sidebarState.collapsed = true;
+                    this.sidebarState.wide = false;
+                } else {
+                    const clamped = Math.max(210, Math.min(440, Math.round(clientX)));
+                    this.sidebarState.collapsed = false;
+                    this.sidebarState.width = clamped;
+                    this.sidebarState.wide = clamped >= 340;
+                }
             }
             this.applySidebarLayout();
         };
@@ -334,14 +375,14 @@ const app = {
         if (str.includes('beta') && /\d{4,}/.test(str)) return 'ver-lilac';
         if (str.includes('beta') && /\d+\.\d+/.test(str)) return 'ver-subbeta';
         if (str.includes('beta')) return 'ver-beta';
-        return 'ver-beta';
+        return 'ver-official';
     },
 
     applyVersionColors() {
         document.querySelectorAll('.changelog-item').forEach(item => {
             const label = item.getAttribute('data-version') || item.querySelector('.ver-pill')?.innerText || '';
             const tier = this.getVersionTier(label);
-            item.classList.remove('ver-official', 'ver-beta', 'ver-subbeta', 'ver-lilac');
+            item.classList.remove('ver-official', 'ver-dev', 'ver-beta', 'ver-subbeta', 'ver-lilac');
             item.classList.add(tier);
         });
     },
@@ -361,6 +402,10 @@ const app = {
         const isLogged = Boolean(this.currentUser);
         const adminMode = this.isAdmin();
 
+        // Notas personales (requiere cuenta)
+        document.getElementById('notesGuestLock')?.classList.toggle('hidden', isLogged);
+        document.getElementById('notesUserWorkspace')?.classList.toggle('hidden', !isLogged);
+
         // Imágenes subidas (requiere cuenta)
         document.getElementById('imagesGuestLock')?.classList.toggle('hidden', isLogged);
         document.getElementById('imagesUserWorkspace')?.classList.toggle('hidden', !isLogged);
@@ -374,6 +419,23 @@ const app = {
 
         // Botones de gestión de Audio (solo admin)
         document.getElementById('audioAdminTopActions')?.classList.toggle('hidden', !adminMode);
+
+        // Botón agregar enlace de Google Drive (solo admin)
+        document.getElementById('btnAddDriveLink')?.classList.toggle('hidden', !adminMode);
+
+        // Botón descargar en reproductor activo (requiere iniciar sesión)
+        const npDlBtn = document.getElementById('btnNpDownload');
+        if (npDlBtn) {
+            npDlBtn.classList.toggle('locked', !isLogged);
+            npDlBtn.innerText = isLogged ? 'DESCARGAR' : 'INICIA SESIÓN PARA DESCARGAR';
+        }
+
+        if (this.userAudiosCache.length > 0) {
+            this.renderUserAudios();
+        }
+        if (this.driveLinksCache.length > 0) {
+            this.renderDriveLinks();
+        }
     },
 
     /* --- PERSISTENCIA DE SESIÓN Y CIERRE POR 10 MIN DE INACTIVIDAD --- */
@@ -471,7 +533,7 @@ const app = {
         if (this.usersRefreshTimer) clearInterval(this.usersRefreshTimer);
         if (this.inactivityTimer) clearInterval(this.inactivityTimer);
 
-        ['avatarCropperModal', 'imageLightbox', 'folderModal', 'audioModal'].forEach(id => {
+        ['avatarCropperModal', 'imageLightbox', 'folderModal', 'audioModal', 'driveLinkModal'].forEach(id => {
             document.getElementById(id)?.classList.add('hidden');
         });
 
@@ -785,7 +847,7 @@ const app = {
             password,
             user_unico: apodo,
             cumpleanos,
-            fecha_nac: 'DEV B4A'
+            fecha_nac: 'OFICIAL 4'
         };
 
         try {
@@ -1082,6 +1144,7 @@ const app = {
             about: { btn: 'navAbout', sec: 'userSecAbout' },
             socials: { btn: 'navSocials', sec: 'userSecSocials' },
             youtube: { btn: 'navYoutube', sec: 'userSecYoutube' },
+            drive: { btn: 'navDrive', sec: 'userSecDrive' },
             notes: { btn: 'navNotes', sec: 'userSecNotes' },
             images: { btn: 'navImages', sec: 'userSecImages' },
             audio: { btn: 'navAudio', sec: 'userSecAudio' },
@@ -1108,7 +1171,11 @@ const app = {
             this.mountWorkspace('sharedYoutubeWorkspace', 'userSecYoutube');
             this.loadYoutubeFeed(false);
         }
-        if (tab === 'notes') this.renderNotes();
+        if (tab === 'drive') {
+            this.mountWorkspace('sharedDriveWorkspace', 'userSecDrive');
+            this.loadDriveWorkspace();
+        }
+        if (tab === 'notes' && this.currentUser) this.renderNotes();
         if (tab === 'images' && this.currentUser) this.loadUserImages();
         if (tab === 'audio') {
             this.mountWorkspace('sharedAudioWorkspace', 'userSecAudio');
@@ -1203,6 +1270,317 @@ const app = {
                 </div>
             </a>
         `).join('')}</div>`;
+    },
+
+    /* --- SECCIÓN GOOGLE DRIVE (SOLO ADMIN SUBE LINKS, ADAPTADO POR NOMBRE DE CARPETA) --- */
+    normalizeFolderKey(name) {
+        return String(name || 'General').trim().toLowerCase();
+    },
+
+    getAutoFolderColor(folderName) {
+        const key = this.normalizeFolderKey(folderName);
+        if (!key) return DRIVE_FOLDER_PALETTE[0];
+        let hash = 0;
+        for (let i = 0; i < key.length; i++) {
+            hash = ((hash << 5) - hash) + key.charCodeAt(i);
+            hash |= 0;
+        }
+        return DRIVE_FOLDER_PALETTE[Math.abs(hash) % DRIVE_FOLDER_PALETTE.length];
+    },
+
+    getUniqueDriveFolders() {
+        const map = new Map();
+        this.driveLinksCache.forEach(item => {
+            const rawName = (item.nombre_carpeta || 'General').trim() || 'General';
+            const key = this.normalizeFolderKey(rawName);
+            const color = item.color_carpeta || this.getAutoFolderColor(rawName);
+            if (!map.has(key)) {
+                map.set(key, {
+                    key,
+                    name: rawName,
+                    color,
+                    items: []
+                });
+            }
+            map.get(key).items.push(item);
+        });
+        return Array.from(map.values());
+    },
+
+    async loadDriveWorkspace() {
+        const addBtn = document.getElementById('btnAddDriveLink');
+        if (addBtn) addBtn.classList.toggle('hidden', !this.isAdmin());
+
+        await this.loadDriveLinks();
+        this.renderDriveFoldersBar();
+        this.renderDriveLinks();
+    },
+
+    async loadDriveLinks() {
+        const container = document.getElementById('driveLinksContainer');
+        if (container && this.driveLinksCache.length === 0) {
+            container.innerHTML = '<p class="images-empty-msg">Cargando enlaces de Google Drive...</p>';
+        }
+        try {
+            const res = await this.postJson('/api/drive_links/list', { correo: this.currentUser?.correo || '' });
+            if (res.status === 'success') {
+                this.driveLinksCache = res.links || [];
+            }
+        } catch (e) {}
+    },
+
+    renderDriveFoldersBar() {
+        const bar = document.getElementById('driveFoldersBar');
+        const badge = document.getElementById('driveCountBadge');
+        if (!bar) return;
+
+        const folders = this.getUniqueDriveFolders();
+        if (this.selectedDriveFolderFilter !== 'all' && !folders.some(f => f.key === this.selectedDriveFolderFilter)) {
+            this.selectedDriveFolderFilter = 'all';
+        }
+
+        const totalLinks = this.driveLinksCache.length;
+        if (badge) badge.innerText = `${totalLinks} ${totalLinks === 1 ? 'enlace' : 'enlaces'}`;
+
+        const allActive = this.selectedDriveFolderFilter === 'all' ? 'active' : '';
+        let html = `
+            <div class="folder-chip ${allActive}" style="border-color:${allActive ? '#00e676' : 'var(--card-border)'};" onclick="app.selectDriveFolder('all')">
+                <span class="folder-dot" style="background:#00e676;"></span>
+                <span>TODAS LAS CARPETAS (${totalLinks})</span>
+            </div>
+        `;
+
+        html += folders.map(f => {
+            const isSel = this.selectedDriveFolderFilter === f.key;
+            const color = this.escapeHtml(f.color);
+            return `
+                <div class="folder-chip ${isSel ? 'active' : ''}" style="border-color:${color};" onclick="app.selectDriveFolder('${this.escapeHtml(f.key)}')">
+                    <span class="folder-dot" style="background:${color}; box-shadow:0 0 6px ${color};"></span>
+                    <span>${this.escapeHtml(f.name)} (${f.items.length})</span>
+                </div>
+            `;
+        }).join('');
+
+        bar.innerHTML = html;
+    },
+
+    selectDriveFolder(folderKey) {
+        this.selectedDriveFolderFilter = folderKey;
+        this.renderDriveFoldersBar();
+        this.renderDriveLinks();
+    },
+
+    renderDriveLinks() {
+        const container = document.getElementById('driveLinksContainer');
+        if (!container) return;
+
+        const adminMode = this.isAdmin();
+        const folders = this.getUniqueDriveFolders();
+
+        const visibleFolders = this.selectedDriveFolderFilter === 'all'
+            ? folders
+            : folders.filter(f => f.key === this.selectedDriveFolderFilter);
+
+        if (visibleFolders.length === 0) {
+            container.innerHTML = adminMode
+                ? '<p class="images-empty-msg">Aún no hay enlaces de Google Drive. Presiona "+ AGREGAR LINK DE DRIVE" y asigna un nombre de carpeta.</p>'
+                : '<p class="images-empty-msg">Aún no hay enlaces de Google Drive disponibles.</p>';
+            return;
+        }
+
+        container.innerHTML = visibleFolders.map(group => {
+            const color = this.escapeHtml(group.color);
+            const cardsHtml = group.items.map(link => {
+                const safeUrl = this.escapeHtml(link.url || '#');
+                const descHtml = link.descripcion
+                    ? `<div class="drive-link-desc">${this.escapeHtml(link.descripcion)}</div>`
+                    : '';
+                const adminBtns = adminMode ? `
+                    <button type="button" class="btn-aud btn-aud-edit" onclick="app.openDriveLinkModal(${link.id})">EDITAR</button>
+                    <button type="button" class="btn-aud btn-aud-del" onclick="app.deleteDriveLink(${link.id})">ELIMINAR</button>
+                ` : '';
+
+                return `
+                    <div class="drive-link-card" style="border-left-color:${color};">
+                        <div class="drive-link-top">
+                            <div class="drive-link-title">${this.escapeHtml(link.titulo || 'Enlace de Drive')}</div>
+                            <span class="audio-folder-pill" style="color:${color}; border-color:${color}; background:rgba(128,128,160,0.08);">${this.escapeHtml(group.name)}</span>
+                        </div>
+                        ${descHtml}
+                        <div class="drive-link-url" title="${safeUrl}">${safeUrl}</div>
+                        <div class="drive-link-actions">
+                            <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="btn-drive-open" style="background:${color}; color:#07110b;">ABRIR EN DRIVE ↗</a>
+                            ${adminBtns}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            return `
+                <div class="drive-folder-group" style="border-top-color:${color};">
+                    <div class="drive-folder-group-header">
+                        <div class="drive-folder-group-title" style="color:${color};">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>
+                            <span>${this.escapeHtml(group.name)}</span>
+                        </div>
+                        <span class="drive-folder-count" style="color:${color}; border-color:${color}; background:rgba(128,128,160,0.08);">
+                            ${group.items.length} ${group.items.length === 1 ? 'enlace' : 'enlaces'}
+                        </span>
+                    </div>
+                    <div class="drive-links-grid">${cardsHtml}</div>
+                </div>
+            `;
+        }).join('');
+    },
+
+    populateDriveFolderSuggestions() {
+        const datalist = document.getElementById('driveFolderSuggestions');
+        if (!datalist) return;
+
+        const names = new Set();
+        this.getUniqueDriveFolders().forEach(f => names.add(f.name));
+        this.audioFoldersCache.forEach(f => {
+            if (f.nombre) names.add(f.nombre.trim());
+        });
+
+        datalist.innerHTML = Array.from(names)
+            .map(n => `<option value="${this.escapeHtml(n)}"></option>`)
+            .join('');
+    },
+
+    syncDriveFolderColorFromName(rawName) {
+        const key = this.normalizeFolderKey(rawName);
+        if (!key) return;
+        const existingDrive = this.getUniqueDriveFolders().find(f => f.key === key);
+        if (existingDrive && existingDrive.color) {
+            this.pickDriveColor(existingDrive.color);
+            return;
+        }
+        const existingAudio = this.audioFoldersCache.find(f => this.normalizeFolderKey(f.nombre) === key);
+        if (existingAudio && existingAudio.color) {
+            this.pickDriveColor(existingAudio.color);
+            return;
+        }
+        this.pickDriveColor(this.getAutoFolderColor(rawName));
+    },
+
+    pickDriveColor(colorHex) {
+        this.selectedDriveColor = colorHex;
+        const customInput = document.getElementById('driveColorCustom');
+        if (customInput && /^#[0-9a-fA-F]{6}$/.test(colorHex)) {
+            customInput.value = colorHex;
+        }
+        document.querySelectorAll('#driveColorSwatches .color-swatch').forEach(btn => {
+            btn.classList.toggle('selected', btn.getAttribute('data-color')?.toLowerCase() === colorHex.toLowerCase());
+        });
+    },
+
+    openDriveLinkModal(linkId = null) {
+        if (!this.isAdmin()) return;
+        this.populateDriveFolderSuggestions();
+
+        const modal = document.getElementById('driveLinkModal');
+        const titleEl = document.getElementById('driveLinkModalTitle');
+        const btnSave = document.getElementById('btnSaveDriveLink');
+        const idInput = document.getElementById('editDriveLinkId');
+        const folderInput = document.getElementById('driveFolderNameInput');
+        const linkTitleInput = document.getElementById('driveTitleInput');
+        const urlInput = document.getElementById('driveUrlInput');
+        const descInput = document.getElementById('driveDescInput');
+
+        if (linkId) {
+            const item = this.driveLinksCache.find(l => String(l.id) === String(linkId));
+            if (!item) return;
+            titleEl.innerText = "EDITAR LINK DE GOOGLE DRIVE";
+            btnSave.innerText = "GUARDAR CAMBIOS";
+            idInput.value = item.id;
+            folderInput.value = item.nombre_carpeta || '';
+            linkTitleInput.value = item.titulo || '';
+            urlInput.value = item.url || '';
+            descInput.value = item.descripcion || '';
+            this.pickDriveColor(item.color_carpeta || this.getAutoFolderColor(item.nombre_carpeta));
+        } else {
+            titleEl.innerText = "AGREGAR LINK DE GOOGLE DRIVE";
+            btnSave.innerText = "GUARDAR LINK";
+            idInput.value = '';
+            const activeGroup = this.selectedDriveFolderFilter !== 'all'
+                ? this.getUniqueDriveFolders().find(f => f.key === this.selectedDriveFolderFilter)
+                : null;
+            folderInput.value = activeGroup ? activeGroup.name : '';
+            linkTitleInput.value = '';
+            urlInput.value = '';
+            descInput.value = '';
+            this.pickDriveColor(activeGroup ? activeGroup.color : '#00e676');
+        }
+        modal.classList.remove('hidden');
+    },
+
+    closeDriveLinkModal() {
+        document.getElementById('driveLinkModal')?.classList.add('hidden');
+    },
+
+    async saveDriveLink() {
+        if (!this.isAdmin()) return alert("Solo el administrador puede subir o editar enlaces de Google Drive.");
+        const linkId = document.getElementById('editDriveLinkId').value;
+        const nombreCarpeta = document.getElementById('driveFolderNameInput').value.trim();
+        const titulo = document.getElementById('driveTitleInput').value.trim();
+        let url = document.getElementById('driveUrlInput').value.trim();
+        const descripcion = document.getElementById('driveDescInput').value.trim();
+
+        if (!nombreCarpeta) return alert("Escribe el nombre de la carpeta para adaptar el enlace.");
+        if (!titulo) return alert("Escribe un título para este enlace.");
+        if (!url) return alert("Pega el enlace de Google Drive.");
+        if (!/^https?:\/\//i.test(url)) {
+            url = 'https://' + url;
+        }
+
+        const btn = document.getElementById('btnSaveDriveLink');
+        btn.disabled = true;
+        btn.innerText = "GUARDANDO...";
+
+        const endpoint = linkId ? '/api/drive_links/update' : '/api/drive_links/create';
+        try {
+            const res = await this.postJson(endpoint, {
+                id: linkId || undefined,
+                correo: this.currentUser.correo,
+                nombre_carpeta: nombreCarpeta,
+                color_carpeta: this.selectedDriveColor,
+                titulo,
+                url,
+                descripcion
+            });
+
+            if (res.status === 'success') {
+                this.closeDriveLinkModal();
+                await this.loadDriveWorkspace();
+            } else {
+                alert("Error: " + (res.message || "No se pudo guardar el enlace"));
+            }
+        } catch (e) {
+            alert("Error: " + (e.message || "Sin conexión con el servidor"));
+        } finally {
+            btn.disabled = false;
+            btn.innerText = linkId ? "GUARDAR CAMBIOS" : "GUARDAR LINK";
+        }
+    },
+
+    async deleteDriveLink(linkId) {
+        if (!this.isAdmin()) return alert("Solo el administrador puede eliminar enlaces de Google Drive.");
+        if (!confirm("¿Eliminar este enlace de Google Drive?")) return;
+
+        try {
+            const res = await this.postJson('/api/drive_links/delete', {
+                id: linkId,
+                correo: this.currentUser.correo
+            });
+            if (res.status === 'success') {
+                await this.loadDriveWorkspace();
+            } else {
+                alert("Error: " + (res.message || "No se pudo eliminar"));
+            }
+        } catch (e) {
+            alert("Error: " + (e.message || "Sin conexión con el servidor"));
+        }
     },
 
     /* --- COMENTARIOS Y SUGERENCIAS (INVITADOS LEEN, USUARIOS PUBLICAN, ADMIN RESPONDE) --- */
@@ -1332,7 +1710,7 @@ const app = {
                         <div class="feedback-author">
                             <img src="${this.photoUrl(item.foto)}" class="feedback-avatar">
                             <div>
-                                <div class="feedback-author-name">${this.escapeHtml(item.nombre || 'Usuario')} <span style="color:var(--accent-light); font-family:monospace; font-size:0.8rem;">${item.user_unico ? '@' + this.escapeHtml(item.user_unico) : ''}</span></div>
+                                <div class="feedback-author-name">${this.escapeHtml(item.nombre || 'Usuario')} <span style="color:var(--accent-light); font-family:var(--font-mono); font-size:0.8rem;">${item.user_unico ? '@' + this.escapeHtml(item.user_unico) : ''}</span></div>
                                 <div class="feedback-author-sub">${this.escapeHtml(item.created_at || '')}</div>
                             </div>
                         </div>
@@ -1349,7 +1727,7 @@ const app = {
         }).join('');
     },
 
-    /* --- GESTOR DE AUDIO COMPARTIDO (INVITADOS Y USUARIOS REPRODUCEN Y DESCARGAN, ADMIN GESTIONA) --- */
+    /* --- GESTOR DE AUDIO COMPARTIDO (REPRODUCCIÓN PÚBLICA, DESCARGA REQUIERE SESIÓN, ADMIN GESTIONA) --- */
     async loadAudioWorkspace() {
         const topActions = document.getElementById('audioAdminTopActions');
         if (topActions) topActions.classList.toggle('hidden', !this.isAdmin());
@@ -1986,6 +2364,7 @@ const app = {
         if (!container) return;
 
         const adminMode = this.isAdmin();
+        const isLogged = Boolean(this.currentUser);
 
         let list = this.userAudiosCache;
         if (this.selectedFolderFilter === 'none') {
@@ -2041,6 +2420,10 @@ const app = {
             const tagsLine = tagsParts.length > 0 ? tagsParts.join(' • ') : 'Sin etiquetas adicionales';
             const commentLine = a.comentarios ? `<div class="audio-comment-line">${this.escapeHtml(a.comentarios)}</div>` : '';
 
+            const dlBtnHtml = isLogged
+                ? `<button type="button" class="btn-aud btn-aud-dl" onclick="app.downloadUserAudio(${a.id})">DESCARGAR</button>`
+                : `<button type="button" class="btn-aud btn-aud-dl locked" onclick="app.downloadUserAudio(${a.id})" title="Inicia sesión para descargar">DESCARGAR (SESIÓN)</button>`;
+
             const adminButtonsHtml = adminMode ? `
                 <button type="button" class="btn-aud btn-aud-edit" onclick="app.openEditAudioModal(${a.id})">ETIQUETAS</button>
                 <button type="button" class="btn-aud btn-aud-del" onclick="app.deleteUserAudio(${a.id})">ELIMINAR</button>
@@ -2062,7 +2445,7 @@ const app = {
                     </div>
                     <div class="audio-actions-col">
                         <button type="button" class="btn-aud btn-aud-play" onclick="app.playUserAudio(${a.id})">▶ REPRODUCIR</button>
-                        <button type="button" class="btn-aud btn-aud-dl" onclick="app.downloadUserAudio(${a.id})">DESCARGAR</button>
+                        ${dlBtnHtml}
                         ${adminButtonsHtml}
                     </div>
                 </div>
@@ -2093,12 +2476,22 @@ const app = {
     },
 
     downloadCurrentAudio() {
+        if (!this.currentUser) {
+            this.showSessionNotice("Inicia sesión o regístrate desde tu Perfil para descargar audios.");
+            this.view('settings');
+            return;
+        }
         if (this.currentPlayingAudio) {
             this.downloadUserAudio(this.currentPlayingAudio.id);
         }
     },
 
     async downloadUserAudio(audioId) {
+        if (!this.currentUser) {
+            this.showSessionNotice("Inicia sesión o regístrate desde tu Perfil para descargar audios.");
+            this.view('settings');
+            return;
+        }
         const item = this.userAudiosCache.find(a => String(a.id) === String(audioId));
         if (!item) return;
 
@@ -2263,12 +2656,17 @@ const app = {
         document.getElementById('imageLightbox').classList.add('hidden');
     },
 
-    /* --- NOTAS --- */
+    /* --- NOTAS (REQUIERE INICIAR SESIÓN) --- */
     getNotesKey() {
         return `logic_notes_${this.currentUser?.correo || 'guest'}`;
     },
 
     saveNote() {
+        if (!this.currentUser) {
+            this.showSessionNotice("Inicia sesión o regístrate desde tu Perfil para crear y guardar tus notas.");
+            this.view('settings');
+            return;
+        }
         const title = document.getElementById('noteTitle').value.trim();
         const body = document.getElementById('noteBody').value.trim();
         if (!title && !body) return alert("Escribe un título o contenido para la nota.");
@@ -2287,6 +2685,10 @@ const app = {
     },
 
     deleteNote(id) {
+        if (!this.currentUser) {
+            this.view('settings');
+            return;
+        }
         const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]').filter(n => n.id !== id);
         localStorage.setItem(this.getNotesKey(), JSON.stringify(notes));
         this.renderNotes();
@@ -2324,9 +2726,10 @@ const app = {
 
     renderNotes() {
         const container = document.getElementById('notesList');
+        if (!container || !this.currentUser) return;
         const notes = JSON.parse(localStorage.getItem(this.getNotesKey()) || '[]');
         if (notes.length === 0) {
-            container.innerHTML = '<p style="color:var(--text-muted); font-family:monospace; grid-column:1/-1; text-align:center; padding:15px;">Aún no tienes notas guardadas.</p>';
+            container.innerHTML = '<p style="color:var(--text-muted); font-family:var(--font-mono); grid-column:1/-1; text-align:center; padding:15px;">Aún no tienes notas guardadas.</p>';
             return;
         }
         container.innerHTML = notes.map(n => `
@@ -2349,6 +2752,7 @@ const app = {
         const editorBox = document.getElementById('codeEditorContainer');
         const usersBox = document.getElementById('usersListContainer');
         const audioBox = document.getElementById('adminAudioContainer');
+        const driveBox = document.getElementById('adminDriveContainer');
         const aboutBox = document.getElementById('adminAboutContainer');
         const ytBox = document.getElementById('adminYoutubeContainer');
         const feedbackBox = document.getElementById('adminFeedbackContainer');
@@ -2356,6 +2760,7 @@ const app = {
         editorBox.classList.add('hidden');
         usersBox.classList.add('hidden');
         audioBox.classList.add('hidden');
+        driveBox?.classList.add('hidden');
         aboutBox?.classList.add('hidden');
         ytBox?.classList.add('hidden');
         feedbackBox?.classList.add('hidden');
@@ -2381,6 +2786,13 @@ const app = {
             audioBox.classList.remove('hidden');
             this.mountWorkspace('sharedAudioWorkspace', 'adminAudioContainer');
             await this.loadAudioWorkspace();
+            return;
+        }
+
+        if (file === 'drive') {
+            driveBox.classList.remove('hidden');
+            this.mountWorkspace('sharedDriveWorkspace', 'adminDriveContainer');
+            await this.loadDriveWorkspace();
             return;
         }
 
@@ -2492,7 +2904,7 @@ const app = {
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${statusHtml}</td>
-                    <td>${this.escapeHtml(u.fecha_nac || 'DEV B4A')}${cumpleText}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'OFICIAL 4')}${cumpleText}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
@@ -2528,7 +2940,7 @@ const app = {
 
     async save() {
         const file = document.getElementById('fileSel').value;
-        if (['users', 'audio', 'about', 'youtube', 'feedback'].includes(file)) return;
+        if (['users', 'audio', 'drive', 'about', 'youtube', 'feedback'].includes(file)) return;
         const content = document.getElementById('editor').value;
         const res = await this.postJson('/api/admin/save_file', { file, content });
         if (res.status === 'success') {
