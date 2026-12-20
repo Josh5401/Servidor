@@ -112,6 +112,15 @@
         .yt-card-body { padding: 13px; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
         .yt-card-title { font-family: var(--font-mono); font-size: 0.9rem; font-weight: bold; color: var(--text-main); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
         .yt-card-date { font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-muted); }
+        .yt-channel-groups { display: flex; flex-direction: column; gap: 20px; width: 100%; min-width: 0; }
+        .yt-channel-group { background: var(--card-bg); border: 1px solid var(--card-border); border-top: 3px solid var(--folder-color, #ff3b3b); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+        .yt-channel-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--card-border); }
+        .yt-channel-title-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+        .yt-channel-handle-badge { font-family: var(--font-display); font-size: 1.05rem; letter-spacing: 0.6px; color: var(--text-main); background: rgba(255, 59, 59, 0.14); border: 1px solid var(--folder-color, #ff3b3b); padding: 4px 12px; border-radius: 999px; }
+        .yt-channel-link { background: rgba(255, 0, 0, 0.16); border: 1px solid rgba(255, 59, 59, 0.55); color: #ff8a8a; text-decoration: none; padding: 7px 12px; border-radius: 10px; font-family: var(--font-display); font-size: 0.82rem; letter-spacing: 0.5px; display: inline-flex; align-items: center; gap: 5px; }
+        .yt-channel-link:hover { background: #ff0000; color: #ffffff; }
+        body.light-mode .yt-channel-link { color: #b71c1c; }
+        body.light-mode .yt-channel-link:hover { color: #ffffff; }
 
         /* --- CARPETAS UNIFICADAS CON ANIMACIÓN DE INTERFAZ POR COLOR (GOOGLE DRIVE Y AUDIO) --- */
         .btn-drive-add { background: linear-gradient(90deg, #006934, #00c853, #006934); background-size: 200% auto; animation: flow 3.5s linear infinite; color: #ffffff; border: none; border-radius: 12px; padding: 12px 16px; font-family: var(--font-display); font-size: 0.92rem; letter-spacing: 0.6px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; }
