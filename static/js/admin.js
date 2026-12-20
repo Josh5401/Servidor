@@ -157,7 +157,7 @@ Object.assign(app, {
                     <td>${this.escapeHtml(u.correo)}</td>
                     <td><span class="badge-rank ${isAdmin ? 'badge-admin' : 'badge-user'}">${u.rango.toUpperCase()}</span></td>
                     <td>${statusHtml}</td>
-                    <td>${this.escapeHtml(u.fecha_nac || 'OFICIAL 4.2')}${cumpleText}</td>
+                    <td>${this.escapeHtml(u.fecha_nac || 'OFICIAL 4.3')}${cumpleText}</td>
                     <td>${actionButtons}</td>
                 </tr>
             `;
