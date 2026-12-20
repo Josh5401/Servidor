@@ -309,7 +309,7 @@ def upload_user_audio_direct():
 
     try:
         safe_name = f"aud_{int(time.time() * 1000)}_{correo.replace('@', '_')}{ext}"
-        ruta = os.path.join(app.config['UPLOAD_FOLDER'], safe_name)
+        ruta = os.path.join(current_app.config['UPLOAD_FOLDER'], safe_name)
         with open(ruta, 'wb') as f:
             f.write(raw_bytes)
 
@@ -397,7 +397,7 @@ def delete_user_audio():
         cur.execute("SELECT audio_src FROM user_audios WHERE id = ?", (audio_id,))
         row = cur.fetchone()
         if row and row[0] and not str(row[0]).startswith(('http://', 'https://', 'data:')):
-            ruta = os.path.join(app.config['UPLOAD_FOLDER'], row[0])
+            ruta = os.path.join(current_app.config['UPLOAD_FOLDER'], row[0])
             if os.path.exists(ruta):
                 try:
                     os.remove(ruta)
@@ -413,4 +413,3 @@ def delete_user_audio():
         return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
-
