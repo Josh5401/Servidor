@@ -89,9 +89,15 @@ const app = {
     selectedDriveFolderFilter: 'all', // 'all' | normalized_folder_name
     selectedDriveColor: '#00e676',
 
-    // Estado de Sobre Mí, YouTube y Comentarios
+    // Estado de Sobre Mí, YouTube (@korean-studio01 y @KoreanStudioClips) y Comentarios
     aboutTextCache: '',
-    youtubeVideosCache: [],
+    youtubeChannels: [
+        { handle: '@korean-studio01', label: '@korean-studio01', url: 'https://www.youtube.com/@korean-studio01', color: '#ff3b3b' },
+        { handle: '@KoreanStudioClips', label: '@KoreanStudioClips', url: 'https://www.youtube.com/@KoreanStudioClips', color: '#ff00aa' }
+    ],
+    selectedYoutubeChannel: 'all',
+    youtubeVideosByChannel: {},
+    youtubeErrorsByChannel: {},
     feedbackCache: [],
 
     // Estado de cambio de contraseña
@@ -148,7 +154,7 @@ const app = {
     },
 
     async init() {
-        console.log("Joshi Archive OFICIAL 4.2 Online (Modo Invitado activo)");
+        console.log("Joshi Archive OFICIAL 4.3 Online (Modo Invitado activo)");
         this.initTheme();
         this.initSidebarControls();
         this.applyVersionColors();
