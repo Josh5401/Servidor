@@ -3,16 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-    <title>JOSHI ARCHIVE - OFICIAL 4.2</title>
+    <title>JOSHI ARCHIVE - OFICIAL 4.3</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Anton&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/base.css?v=406">
-    <link rel="stylesheet" href="/static/css/layout.css?v=406">
-    <link rel="stylesheet" href="/static/css/modules.css?v=406">
+    <link rel="stylesheet" href="/static/css/base.css?v=407">
+    <link rel="stylesheet" href="/static/css/layout.css?v=407">
+    <link rel="stylesheet" href="/static/css/modules.css?v=407">
 </head>
 <body>
-    <div class="title-bar">JOSHI ARCHIVE - OFICIAL 4.2</div>
+    <div class="title-bar">JOSHI ARCHIVE - OFICIAL 4.3</div>
 
     <!-- BOTÓN DE PERFIL SIEMPRE ACCESIBLE (MODO INVITADO O USUARIO LOGUEADO) -->
     <button type="button" id="profileCornerBtn" class="profile-corner-btn" onclick="app.view('settings')" title="Abrir Perfil">
@@ -63,7 +63,7 @@
 
                     <!-- FORMULARIO NUEVO REGISTRO -->
                     <div id="regBox" class="hidden">
-                        <h3 class="profile-auth-title">NUEVO REGISTRO — OFICIAL 4.2</h3>
+                        <h3 class="profile-auth-title">NUEVO REGISTRO — OFICIAL 4.3</h3>
 
                         <div class="edit-avatar-wrap">
                             <img id="regFotoPreview" src="/uploads/default.png" class="edit-avatar-preview" onclick="document.getElementById('regFoto').click()">
@@ -131,7 +131,7 @@
         </div>
 
         <div id="settingsEditView" class="edit-panel-box hidden">
-            <h2 class="edit-title">EDITAR PERFIL — OFICIAL 4.2</h2>
+            <h2 class="edit-title">EDITAR PERFIL — OFICIAL 4.3</h2>
 
             <div class="edit-avatar-wrap">
                 <img id="editFotoPreview" src="" class="edit-avatar-preview" onclick="document.getElementById('editFotoInput').click()">
@@ -184,7 +184,7 @@
     <div id="adminView" class="admin-wrap hidden">
         <div class="glass-panel" style="max-width:1250px; margin:auto;">
             <div class="admin-top-bar">
-                <h2 style="color:var(--accent-light); font-size:1.6rem; letter-spacing:0.8px;">PANEL DE ADMINISTRACIÓN — OFICIAL 4.2</h2>
+                <h2 style="color:var(--accent-light); font-size:1.6rem; letter-spacing:0.8px;">PANEL DE ADMINISTRACIÓN — OFICIAL 4.3</h2>
                 <button type="button" class="btn-ghost" style="width:auto; padding:10px 16px; margin:0; border-color:var(--accent-main); color:var(--accent-light);" onclick="app.openUserDashboardAsAdmin()">VER MENÚ DE USUARIO</button>
             </div>
 
@@ -210,7 +210,7 @@
                 <option value="audio">Gestor de Audio y Carpetas</option>
                 <option value="drive">Google Drive (Enlaces y Carpetas)</option>
                 <option value="about">Sobre Mí (Editar Bio)</option>
-                <option value="youtube">Mi Canal de YouTube (@korean-studio01)</option>
+                <option value="youtube">Mis Canales de YouTube (@korean-studio01 y @KoreanStudioClips)</option>
                 <option value="feedback">Comentarios y Sugerencias</option>
             </select>
 
@@ -284,7 +284,7 @@
                     <svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
                     <span class="nav-label">NUEVA VERSIÓN</span>
                 </span>
-                <span class="nav-tag" style="color:#ff80d5;">OFICIAL 4.2</span>
+                <span class="nav-tag" style="color:#ff80d5;">OFICIAL 4.3</span>
             </button>
 
             <!-- Sobre Mí (Google Material account_circle) -->
@@ -306,10 +306,10 @@
             </button>
 
             <!-- Mi Canal de YouTube (Google YouTube Play) -->
-            <button id="navYoutube" class="nav-item" onclick="app.userTab('youtube')" title="Mi Canal de YouTube">
+            <button id="navYoutube" class="nav-item" onclick="app.userTab('youtube')" title="Mis Canales de YouTube">
                 <span class="nav-left-wrap">
                     <svg class="g-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.58 7.19a2.75 2.75 0 0 0-1.94-1.95C17.93 4.78 12 4.78 12 4.78s-5.93 0-7.64.46A2.75 2.75 0 0 0 2.42 7.2 28.7 28.7 0 0 0 2 12a28.7 28.7 0 0 0 .42 4.81 2.75 2.75 0 0 0 1.94 1.95c1.71.46 7.64.46 7.64.46s5.93 0 7.64-.46a2.75 2.75 0 0 0 1.94-1.95A28.7 28.7 0 0 0 22 12a28.7 28.7 0 0 0-.42-4.81zM10 15.15V8.85L15.45 12 10 15.15z"/></svg>
-                    <span class="nav-label">MI CANAL DE YOUTUBE</span>
+                    <span class="nav-label">MIS CANALES DE YOUTUBE</span>
                 </span>
                 <span class="nav-tag" style="color:#ff8a8a;">YT</span>
             </button>
@@ -367,7 +367,7 @@
             <!-- 1. SECCIÓN NUEVA VERSIÓN (OFICIAL 4.2 EN MAGENTA) -->
             <section id="userSecVersion" class="glass-panel section-card">
                 <div class="version-banner ver-official-minor">
-                    <h3>JOSHI ARCHIVE — OFICIAL 4.2</h3>
+                    <h3>JOSHI ARCHIVE — OFICIAL 4.3</h3>
                     <p>Actualización Oficial 4.2: carpetas de música unificadas como Google Drive con animación de color por carpeta, iconos adaptados a Google Material, reproductor y Drive 100% adaptables en teléfono, encabezados destacados con icono en cada sección y etiqueta Artista del álbum (ALBUMARTIST)</p>
                 </div>
                 <div id="changelogList" class="changelog-list">
@@ -539,7 +539,7 @@
                 </div>
             </section>
 
-            <!-- 4. SECCIÓN MI CANAL DE YOUTUBE (@korean-studio01) -->
+            <!-- 4. SECCIÓN MIS CANALES DE YOUTUBE (@korean-studio01 y @KoreanStudioClips) -->
             <section id="userSecYoutube" class="glass-panel section-card hidden">
                 <div id="sharedYoutubeWorkspace">
                     <div class="section-hero-banner hero-youtube">
@@ -548,8 +548,8 @@
                                 <svg class="g-ico-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.58 7.19a2.75 2.75 0 0 0-1.94-1.95C17.93 4.78 12 4.78 12 4.78s-5.93 0-7.64.46A2.75 2.75 0 0 0 2.42 7.2 28.7 28.7 0 0 0 2 12a28.7 28.7 0 0 0 .42 4.81 2.75 2.75 0 0 0 1.94 1.95c1.71.46 7.64.46 7.64.46s5.93 0 7.64-.46a2.75 2.75 0 0 0 1.94-1.95A28.7 28.7 0 0 0 22 12a28.7 28.7 0 0 0-.42-4.81zM10 15.15V8.85L15.45 12 10 15.15z"/></svg>
                             </div>
                             <div class="section-hero-text">
-                                <h3>MI CANAL DE YOUTUBE — @KOREAN-STUDIO01</h3>
-                                <p>Cada video nuevo subido al canal aparece automáticamente aquí</p>
+                                <h3>MIS CANALES DE YOUTUBE</h3>
+                                <p>Videos recientes de @korean-studio01 y @KoreanStudioClips cargados automáticamente</p>
                             </div>
                         </div>
                         <div class="hero-actions-wrap">
@@ -557,11 +557,21 @@
                                 <svg class="g-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
                                 <span>ACTUALIZAR</span>
                             </button>
-                            <a href="https://www.youtube.com/@korean-studio01" target="_blank" rel="noopener noreferrer" class="btn-yt-sub">ABRIR CANAL EN YOUTUBE</a>
+                            <a href="https://www.youtube.com/@korean-studio01" target="_blank" rel="noopener noreferrer" class="btn-yt-sub">@KOREAN-STUDIO01</a>
+                            <a href="https://www.youtube.com/@KoreanStudioClips" target="_blank" rel="noopener noreferrer" class="btn-yt-sub">@KOREANSTUDIOCLIPS</a>
                         </div>
                     </div>
+
+                    <div class="folders-bar-wrap">
+                        <div class="folders-bar-header">
+                            <span>CANALES DE YOUTUBE</span>
+                            <span id="youtubeCountBadge">0 videos</span>
+                        </div>
+                        <div id="youtubeChannelsBar" class="folders-chips"></div>
+                    </div>
+
                     <div id="youtubeVideosContainer">
-                        <p class="images-empty-msg">Cargando últimos videos de @korean-studio01...</p>
+                        <p class="images-empty-msg">Cargando últimos videos de @korean-studio01 y @KoreanStudioClips...</p>
                     </div>
                 </div>
             </section>
@@ -931,11 +941,11 @@
         <button type="button" class="btn-animated" style="max-width:220px; margin-top:14px;" onclick="app.closeLightbox()">CERRAR</button>
     </div>
 
-    <script src="/static/js/core.js?v=406"></script>
-    <script src="/static/js/auth.js?v=406"></script>
-    <script src="/static/js/audio.js?v=406"></script>
-    <script src="/static/js/sections.js?v=406"></script>
-    <script src="/static/js/admin.js?v=406"></script>
-    <script src="/static/js/main.js?v=406"></script>
+    <script src="/static/js/core.js?v=407"></script>
+    <script src="/static/js/auth.js?v=407"></script>
+    <script src="/static/js/audio.js?v=407"></script>
+    <script src="/static/js/sections.js?v=407"></script>
+    <script src="/static/js/admin.js?v=407"></script>
+    <script src="/static/js/main.js?v=407"></script>
 </body>
-</html>
+<
