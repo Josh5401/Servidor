@@ -1,3 +1,4 @@
+import re
 import os
 import json
 import base64
@@ -8,7 +9,7 @@ import urllib.request
 from datetime import datetime, timezone
 from database import BASE_DIR, IS_VERCEL, LIVE_CODE_DIR
 
-YOUTUBE_CACHE = {"ts": 0, "videos": []}
+YOUTUBE_CACHE = {}
 
 
 def generate_s3_presigned_put(endpoint, region, bucket, access_key, secret_key, object_key, content_type, expires=900):
