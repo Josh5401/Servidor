@@ -1,3 +1,299 @@
+const AudioTagWriter = (() => {
+    const utf8Enc = new TextEncoder();
+    const utf8Dec = new TextDecoder('utf-8');
+
+    const u32BE = (n) => new Uint8Array([(n >>> 24) & 0xFF, (n >>> 16) & 0xFF, (n >>> 8) & 0xFF, n & 0xFF]);
+    const u32LE = (n) => new Uint8Array([n & 0xFF, (n >>> 8) & 0xFF, (n >>> 16) & 0xFF, (n >>> 24) & 0xFF]);
+    const u24BE = (n) => new Uint8Array([(n >>> 16) & 0xFF, (n >>> 8) & 0xFF, n & 0xFF]);
+    const toSynchsafe = (n) => new Uint8Array([(n >> 21) & 0x7F, (n >> 14) & 0x7F, (n >> 7) & 0x7F, n & 0x7F]);
+    const fromSynchsafe = (b0, b1, b2, b3) => ((b0 & 0x7F) << 21) | ((b1 & 0x7F) << 14) | ((b2 & 0x7F) << 7) | (b3 & 0x7F);
+
+    function concatBytes(chunks) {
+        const total = chunks.reduce((acc, c) => acc + c.length, 0);
+        const out = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+            out.set(chunk, offset);
+            offset += chunk.length;
+        }
+        return out;
+    }
+
+    function encodeUtf16LE(str, withBom = true) {
+        const s = String(str);
+        const out = new Uint8Array((withBom ? 2 : 0) + s.length * 2);
+        let pos = 0;
+        if (withBom) {
+            out[pos++] = 0xFF;
+            out[pos++] = 0xFE;
+        }
+        for (let i = 0; i < s.length; i++) {
+            const code = s.charCodeAt(i);
+            out[pos++] = code & 0xFF;
+            out[pos++] = (code >> 8) & 0xFF;
+        }
+        return out;
+    }
+
+    async function resolveCover(portada) {
+        if (!portada || typeof portada !== 'string') return null;
+        try {
+            if (portada.startsWith('data:')) {
+                const match = portada.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+                if (!match) return null;
+                const bin = atob(match[2]);
+                const bytes = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                return { mimeType: match[1], bytes };
+            }
+            const res = await fetch(portada);
+            if (!res.ok) return null;
+            const buf = await res.arrayBuffer();
+            const mimeType = (res.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+            return { mimeType, bytes: new Uint8Array(buf) };
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function parseExistingVorbis(payload) {
+        const entries = [];
+        if (payload.length < 8) return entries;
+        const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+        const vendorLen = view.getUint32(0, true);
+        let pos = 4 + vendorLen;
+        if (pos + 4 > payload.length) return entries;
+        const count = view.getUint32(pos, true);
+        pos += 4;
+        for (let i = 0; i < count && pos + 4 <= payload.length; i++) {
+            const len = view.getUint32(pos, true);
+            pos += 4;
+            if (pos + len > payload.length) break;
+            const text = utf8Dec.decode(payload.subarray(pos, pos + len));
+            pos += len;
+            const eq = text.indexOf('=');
+            if (eq > 0) {
+                entries.push([text.slice(0, eq).toUpperCase(), text.slice(eq + 1)]);
+            }
+        }
+        return entries;
+    }
+
+    function buildFlacVorbisBlock(existingEntries, meta) {
+        const managedMap = {
+            TITLE: meta.titulo,
+            ARTIST: meta.artista,
+            ALBUMARTIST: meta.album_artist,
+            ALBUM: meta.album,
+            DATE: meta.anio,
+            GENRE: meta.genero,
+            TRACKNUMBER: meta.num_cancion,
+            DISCNUMBER: meta.num_disco,
+            PRODUCER: meta.productor,
+            COMMENT: meta.comentarios
+        };
+        const managedKeys = new Set(Object.keys(managedMap));
+        managedKeys.add('ALBUM ARTIST');
+        const kept = existingEntries.filter(([k]) => !managedKeys.has(k));
+
+        for (const [key, val] of Object.entries(managedMap)) {
+            if (val !== undefined && val !== null && String(val).trim() !== '') {
+                kept.push([key, String(val).trim()]);
+            }
+        }
+
+        const vendorBytes = utf8Enc.encode('Joshi Archive');
+        const commentChunks = kept.map(([k, v]) => {
+            const b = utf8Enc.encode(`${k}=${v}`);
+            return concatBytes([u32LE(b.length), b]);
+        });
+
+        return concatBytes([
+            u32LE(vendorBytes.length),
+            vendorBytes,
+            u32LE(commentChunks.length),
+            ...commentChunks
+        ]);
+    }
+
+    function buildFlacPictureBlock(cover) {
+        const mimeBytes = utf8Enc.encode(cover.mimeType);
+        return concatBytes([
+            u32BE(3),
+            u32BE(mimeBytes.length),
+            mimeBytes,
+            u32BE(0),
+            u32BE(0),
+            u32BE(0),
+            u32BE(0),
+            u32BE(0),
+            u32BE(cover.bytes.length),
+            cover.bytes
+        ]);
+    }
+
+    function writeFlac(bytes, meta, cover) {
+        let offset = 4;
+        const blocks = [];
+        let existingVorbis = [];
+
+        while (offset + 4 <= bytes.length) {
+            const header0 = bytes[offset];
+            const isLast = (header0 & 0x80) !== 0;
+            const type = header0 & 0x7F;
+            const len = (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3];
+            const payload = bytes.subarray(offset + 4, offset + 4 + len);
+            offset += 4 + len;
+
+            if (type === 4) {
+                existingVorbis = parseExistingVorbis(payload);
+            } else if (type === 6 && cover) {
+                continue;
+            } else {
+                blocks.push({ type, payload });
+            }
+            if (isLast) break;
+        }
+
+        blocks.push({ type: 4, payload: buildFlacVorbisBlock(existingVorbis, meta) });
+        if (cover) {
+            blocks.push({ type: 6, payload: buildFlacPictureBlock(cover) });
+        }
+
+        const outChunks = [bytes.subarray(0, 4)];
+        blocks.forEach((blk, idx) => {
+            const flag = idx === blocks.length - 1 ? 0x80 : 0x00;
+            outChunks.push(new Uint8Array([flag | (blk.type & 0x7F)]));
+            outChunks.push(u24BE(blk.payload.length));
+            outChunks.push(blk.payload);
+        });
+        outChunks.push(bytes.subarray(offset));
+        return concatBytes(outChunks);
+    }
+
+    function buildId3TextFrame(id, value) {
+        if (value === undefined || value === null) return null;
+        const str = String(value).trim();
+        if (!str) return null;
+        const payload = concatBytes([new Uint8Array([0x01]), encodeUtf16LE(str, true)]);
+        return concatBytes([utf8Enc.encode(id), u32BE(payload.length), new Uint8Array([0, 0]), payload]);
+    }
+
+    function buildId3CommentFrame(value) {
+        if (value === undefined || value === null) return null;
+        const str = String(value).trim();
+        if (!str) return null;
+        const payload = concatBytes([
+            new Uint8Array([0x01, 0x65, 0x6E, 0x67, 0xFF, 0xFE, 0x00, 0x00]),
+            encodeUtf16LE(str, true)
+        ]);
+        return concatBytes([utf8Enc.encode('COMM'), u32BE(payload.length), new Uint8Array([0, 0]), payload]);
+    }
+
+    function buildId3ApicFrame(cover) {
+        const mimeBytes = utf8Enc.encode(cover.mimeType);
+        const payload = concatBytes([
+            new Uint8Array([0x00]),
+            mimeBytes,
+            new Uint8Array([0x00, 0x03, 0x00]),
+            cover.bytes
+        ]);
+        return concatBytes([utf8Enc.encode('APIC'), u32BE(payload.length), new Uint8Array([0, 0]), payload]);
+    }
+
+    function writeMp3(bytes, meta, cover) {
+        let audioOffset = 0;
+        const preservedFrames = [];
+        const managedIds = new Set(['TIT2', 'TPE1', 'TPE2', 'TALB', 'TYER', 'TDRC', 'TCON', 'TRCK', 'TPOS', 'TPRO', 'COMM']);
+        if (cover) managedIds.add('APIC');
+
+        if (bytes.length >= 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+            const version = bytes[3];
+            const flags = bytes[5];
+            const tagSize = fromSynchsafe(bytes[6], bytes[7], bytes[8], bytes[9]);
+            const tagEnd = Math.min(10 + tagSize, bytes.length);
+            audioOffset = tagEnd + ((flags & 0x10) ? 10 : 0);
+
+            if ((version === 3 || version === 4) && (flags & 0x80) === 0) {
+                let pos = 10;
+                if (flags & 0x40) {
+                    const extSize = version === 4
+                        ? fromSynchsafe(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3])
+                        : (4 + (((bytes[pos] << 24) | (bytes[pos + 1] << 16) | (bytes[pos + 2] << 8) | bytes[pos + 3]) >>> 0));
+                    pos += extSize;
+                }
+                while (pos + 10 <= tagEnd) {
+                    if (bytes[pos] === 0) break;
+                    const id = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
+                    const size = version === 4
+                        ? fromSynchsafe(bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7])
+                        : (((bytes[pos + 4] << 24) | (bytes[pos + 5] << 16) | (bytes[pos + 6] << 8) | bytes[pos + 7]) >>> 0);
+                    if (size <= 0 || pos + 10 + size > tagEnd) break;
+
+                    if (!managedIds.has(id)) {
+                        preservedFrames.push(concatBytes([
+                            bytes.subarray(pos, pos + 4),
+                            u32BE(size),
+                            bytes.subarray(pos + 8, pos + 10 + size)
+                        ]));
+                    }
+                    pos += 10 + size;
+                }
+            }
+        }
+
+        const newFrames = [
+            buildId3TextFrame('TIT2', meta.titulo),
+            buildId3TextFrame('TPE1', meta.artista),
+            buildId3TextFrame('TPE2', meta.album_artist),
+            buildId3TextFrame('TALB', meta.album),
+            buildId3TextFrame('TYER', meta.anio),
+            buildId3TextFrame('TCON', meta.genero),
+            buildId3TextFrame('TRCK', meta.num_cancion),
+            buildId3TextFrame('TPOS', meta.num_disco),
+            buildId3TextFrame('TPRO', meta.productor),
+            buildId3CommentFrame(meta.comentarios),
+            cover ? buildId3ApicFrame(cover) : null
+        ].filter(Boolean);
+
+        const allFrames = concatBytes([...preservedFrames, ...newFrames]);
+        const header = concatBytes([
+            new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00]),
+            toSynchsafe(allFrames.length)
+        ]);
+
+        return concatBytes([header, allFrames, bytes.subarray(audioOffset)]);
+    }
+
+    async function embed(arrayBuffer, meta, fallbackExt = '.mp3') {
+        const bytes = new Uint8Array(arrayBuffer);
+        const cover = await resolveCover(meta.portada);
+        const isFlac = bytes.length >= 4 && bytes[0] === 0x66 && bytes[1] === 0x4C && bytes[2] === 0x61 && bytes[3] === 0x43;
+        const isId3 = bytes.length >= 3 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33;
+        const isMpegSync = bytes.length >= 2 && bytes[0] === 0xFF && (bytes[1] & 0xE0) === 0xE0;
+        const cleanFallback = fallbackExt.startsWith('.') ? fallbackExt.slice(1) : fallbackExt;
+
+        if (isFlac) {
+            return {
+                blob: new Blob([writeFlac(bytes, meta, cover)], { type: 'audio/flac' }),
+                ext: 'flac'
+            };
+        }
+        if (isId3 || isMpegSync) {
+            return {
+                blob: new Blob([writeMp3(bytes, meta, cover)], { type: 'audio/mpeg' }),
+                ext: 'mp3'
+            };
+        }
+        return {
+            blob: new Blob([bytes]),
+            ext: cleanFallback || 'mp3'
+        };
+    }
+
+    return { embed };
+})();
+
 Object.assign(app, {
     /* --- GESTOR DE AUDIO COMPARTIDO (IGUAL QUE DRIVE, CON CARPETAS ANIMADAS POR COLOR) --- */
     async loadAudioWorkspace() {
@@ -716,8 +1012,8 @@ Object.assign(app, {
         const commentLine = a.comentarios ? `<div class="audio-comment-line">${this.escapeHtml(a.comentarios)}</div>` : '';
 
         const dlBtnHtml = isLogged
-            ? `<button type="button" class="btn-aud btn-aud-dl" onclick="app.downloadUserAudio(${a.id})">${SVG_ICONS.downloadSm} DESCARGAR</button>`
-            : `<button type="button" class="btn-aud btn-aud-dl locked" onclick="app.downloadUserAudio(${a.id})" title="Inicia sesión para descargar">${SVG_ICONS.downloadSm} DESCARGAR (SESIÓN)</button>`;
+            ? `<button type="button" class="btn-aud btn-aud-dl" onclick="app.downloadUserAudio(${a.id}, this)">${SVG_ICONS.downloadSm} DESCARGAR</button>`
+            : `<button type="button" class="btn-aud btn-aud-dl locked" onclick="app.downloadUserAudio(${a.id}, this)" title="Inicia sesión para descargar">${SVG_ICONS.downloadSm} DESCARGAR (SESIÓN)</button>`;
 
         const adminButtonsHtml = adminMode ? `
             <button type="button" class="btn-aud btn-aud-edit" onclick="app.openEditAudioModal(${a.id})">${SVG_ICONS.labelSm} ETIQUETAS</button>
@@ -1003,7 +1299,7 @@ Object.assign(app, {
         player.play().catch(() => {});
     },
 
-    async downloadUserAudio(audioId) {
+    async downloadUserAudio(audioId, btn = null) {
         if (!this.currentUser) {
             this.showSessionNotice("Inicia sesión o regístrate desde tu Perfil para descargar audios.");
             this.view('settings');
@@ -1014,13 +1310,27 @@ Object.assign(app, {
 
         const src = this.photoUrl(item.audio_src);
         const extMatch = (item.filename || '').match(/\.[a-zA-Z0-9]+$/);
-        const ext = extMatch ? extMatch[0] : '.mp3';
+        const fallbackExt = extMatch ? extMatch[0] : '.mp3';
         const baseName = [item.artista, item.titulo].filter(Boolean).join(' - ') || 'audio';
-        const cleanFileName = `${baseName.replace(/[\\/:*?"<>|]/g, '_')}${ext}`;
+        const safeBaseName = baseName.replace(/[\\/:*?"<>|]/g, '_').trim() || 'audio';
+
+        const prevHtml = btn ? btn.innerHTML : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = `${SVG_ICONS.downloadSm} PREPARANDO...`;
+        }
 
         try {
             const resp = await fetch(src);
-            const blob = await resp.blob();
+            if (!resp.ok) throw new Error('No se pudo descargar el audio');
+            const buffer = await resp.arrayBuffer();
+            const metaWithCover = {
+                ...item,
+                portada: item.portada ? this.photoUrl(item.portada) : ''
+            };
+            const { blob, ext } = await AudioTagWriter.embed(buffer, metaWithCover, fallbackExt);
+            const cleanFileName = `${safeBaseName}.${ext}`;
+
             const blobUrl = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = blobUrl;
@@ -1030,13 +1340,19 @@ Object.assign(app, {
             a.remove();
             setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
         } catch (e) {
+            console.warn("Aviso al incrustar metadatos en descarga, usando descarga directa:", e);
             const a = document.createElement('a');
             a.href = src;
-            a.download = cleanFileName;
+            a.download = `${safeBaseName}${fallbackExt}`;
             a.target = '_blank';
             document.body.appendChild(a);
             a.click();
             a.remove();
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = prevHtml;
+            }
         }
     },
 
