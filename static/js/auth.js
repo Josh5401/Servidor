@@ -447,7 +447,7 @@ Object.assign(app, {
             password,
             user_unico: apodo,
             cumpleanos,
-            fecha_nac: 'OFICIAL 4.2'
+            fecha_nac: 'OFICIAL 4.3'
         };
 
         try {
