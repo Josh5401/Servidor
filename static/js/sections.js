@@ -90,48 +90,135 @@ Object.assign(app, {
         }
     },
 
-    /* --- MI CANAL DE YOUTUBE (@korean-studio01) --- */
+    /* --- MIS CANALES DE YOUTUBE (@korean-studio01 y @KoreanStudioClips) --- */
     async loadYoutubeFeed(force = false) {
         const container = document.getElementById('youtubeVideosContainer');
         if (!container) return;
-        if (!force && this.youtubeVideosCache.length > 0) {
+
+        const allLoaded = this.youtubeChannels.every(ch => Array.isArray(this.youtubeVideosByChannel[ch.handle]));
+        if (!force && allLoaded) {
+            this.renderYoutubeChannelsBar();
             this.renderYoutubeVideos();
             return;
         }
-        container.innerHTML = '<p class="images-empty-msg">Cargando últimos videos de @korean-studio01...</p>';
 
-        try {
-            const res = await this.postJson('/api/youtube_feed', { handle: '@korean-studio01' });
-            if (res.status === 'success' && Array.isArray(res.videos)) {
-                this.youtubeVideosCache = res.videos;
-                this.renderYoutubeVideos();
-            } else {
-                container.innerHTML = `<p class="images-empty-msg">No se pudieron obtener los videos automáticamente. <a href="https://www.youtube.com/@korean-studio01" target="_blank" style="color:#ff3b3b;">Ver canal en YouTube</a></p>`;
+        container.innerHTML = '<p class="images-empty-msg">Cargando últimos videos de @korean-studio01 y @KoreanStudioClips...</p>';
+
+        await Promise.all(this.youtubeChannels.map(async (ch) => {
+            try {
+                const res = await this.postJson('/api/youtube_feed', { handle: ch.handle });
+                if (res.status === 'success' && Array.isArray(res.videos)) {
+                    this.youtubeVideosByChannel[ch.handle] = res.videos;
+                    delete this.youtubeErrorsByChannel[ch.handle];
+                } else {
+                    if (!Array.isArray(this.youtubeVideosByChannel[ch.handle])) {
+                        this.youtubeVideosByChannel[ch.handle] = [];
+                    }
+                    this.youtubeErrorsByChannel[ch.handle] = res.message || 'No se pudieron obtener los videos automáticamente.';
+                }
+            } catch (e) {
+                if (!Array.isArray(this.youtubeVideosByChannel[ch.handle])) {
+                    this.youtubeVideosByChannel[ch.handle] = [];
+                }
+                this.youtubeErrorsByChannel[ch.handle] = 'Sin conexión con el servidor de YouTube.';
             }
-        } catch (e) {
-            container.innerHTML = `<p class="images-empty-msg">Sin conexión al feed de YouTube. <a href="https://www.youtube.com/@korean-studio01" target="_blank" style="color:#ff3b3b;">Abrir @korean-studio01</a></p>`;
+        }));
+
+        this.renderYoutubeChannelsBar();
+        this.renderYoutubeVideos();
+    },
+
+    selectYoutubeChannel(handle) {
+        this.selectedYoutubeChannel = handle || 'all';
+        this.renderYoutubeChannelsBar();
+        this.renderYoutubeVideos();
+    },
+
+    renderYoutubeChannelsBar() {
+        const bar = document.getElementById('youtubeChannelsBar');
+        const badge = document.getElementById('youtubeCountBadge');
+        if (!bar) return;
+
+        const totalVideos = this.youtubeChannels.reduce((acc, ch) => {
+            const list = this.youtubeVideosByChannel[ch.handle] || [];
+            return acc + list.length;
+        }, 0);
+
+        if (badge) {
+            badge.innerText = `${totalVideos} ${totalVideos === 1 ? 'video' : 'videos'}`;
         }
+
+        const allActive = this.selectedYoutubeChannel === 'all' ? 'active' : '';
+        let html = `
+            <div class="folder-chip ${allActive}" style="${this.buildFolderColorVars('#ff3b3b')}" onclick="app.selectYoutubeChannel('all')">
+                <span class="folder-dot" style="background:#ff3b3b; box-shadow:0 0 6px #ff3b3b;"></span>
+                <span>TODOS LOS CANALES (${totalVideos})</span>
+            </div>
+        `;
+
+        html += this.youtubeChannels.map(ch => {
+            const count = (this.youtubeVideosByChannel[ch.handle] || []).length;
+            const isSel = this.selectedYoutubeChannel === ch.handle;
+            const color = this.escapeHtml(ch.color);
+            return `
+                <div class="folder-chip ${isSel ? 'active' : ''}" style="${this.buildFolderColorVars(ch.color)}" onclick="app.selectYoutubeChannel('${this.escapeHtml(ch.handle)}')">
+                    <span class="folder-dot" style="background:${color}; box-shadow:0 0 6px ${color};"></span>
+                    <span>${this.escapeHtml(ch.label)} (${count})</span>
+                </div>
+            `;
+        }).join('');
+
+        bar.innerHTML = html;
     },
 
     renderYoutubeVideos() {
         const container = document.getElementById('youtubeVideosContainer');
         if (!container) return;
-        if (this.youtubeVideosCache.length === 0) {
-            container.innerHTML = '<p class="images-empty-msg">Aún no hay videos públicos recientes en @korean-studio01.</p>';
-            return;
-        }
-        container.innerHTML = `<div class="yt-videos-grid">${this.youtubeVideosCache.map(v => `
-            <a href="${this.escapeHtml(v.url)}" target="_blank" rel="noopener noreferrer" class="yt-video-card">
-                <div class="yt-thumb-wrap">
-                    <img src="${this.escapeHtml(v.thumbnail)}" alt="Miniatura" loading="lazy">
-                    <span class="yt-play-badge">${SVG_ICONS.playSm} VER EN YOUTUBE</span>
+
+        const visibleChannels = this.selectedYoutubeChannel === 'all'
+            ? this.youtubeChannels
+            : this.youtubeChannels.filter(ch => ch.handle === this.selectedYoutubeChannel);
+
+        container.innerHTML = `<div class="yt-channel-groups">${visibleChannels.map(ch => {
+            const videos = this.youtubeVideosByChannel[ch.handle] || [];
+            const errMsg = this.youtubeErrorsByChannel[ch.handle] || '';
+            const safeHandle = this.escapeHtml(ch.label);
+            const safeUrl = this.escapeHtml(ch.url);
+            const vars = this.buildFolderColorVars(ch.color);
+
+            let bodyHtml = '';
+            if (videos.length > 0) {
+                bodyHtml = `<div class="yt-videos-grid">${videos.map(v => `
+                    <a href="${this.escapeHtml(v.url)}" target="_blank" rel="noopener noreferrer" class="yt-video-card">
+                        <div class="yt-thumb-wrap">
+                            <img src="${this.escapeHtml(v.thumbnail)}" alt="Miniatura" loading="lazy">
+                            <span class="yt-play-badge">${SVG_ICONS.playSm} VER EN YOUTUBE</span>
+                        </div>
+                        <div class="yt-card-body">
+                            <div class="yt-card-title">${this.escapeHtml(v.title || 'Video sin título')}</div>
+                            <div class="yt-card-date">${this.escapeHtml(v.published || '')}</div>
+                        </div>
+                    </a>
+                `).join('')}</div>`;
+            } else if (errMsg) {
+                bodyHtml = `<p class="images-empty-msg">No se pudieron cargar los videos de ${safeHandle} (${this.escapeHtml(errMsg)}). <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#ff3b3b;">Ver canal en YouTube</a></p>`;
+            } else {
+                bodyHtml = `<p class="images-empty-msg">Aún no hay videos públicos recientes en ${safeHandle}. <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#ff3b3b;">Abrir canal</a></p>`;
+            }
+
+            return `
+                <div class="yt-channel-group" style="${vars}">
+                    <div class="yt-channel-header">
+                        <div class="yt-channel-title-wrap">
+                            <span class="yt-channel-handle-badge">${safeHandle}</span>
+                            <span class="folder-group-count">${videos.length} ${videos.length === 1 ? 'video' : 'videos'}</span>
+                        </div>
+                        <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="yt-channel-link">${SVG_ICONS.openInNewSm} ABRIR ${safeHandle.toUpperCase()}</a>
+                    </div>
+                    ${bodyHtml}
                 </div>
-                <div class="yt-card-body">
-                    <div class="yt-card-title">${this.escapeHtml(v.title || 'Video sin título')}</div>
-                    <div class="yt-card-date">${this.escapeHtml(v.published || '')}</div>
-                </div>
-            </a>
-        `).join('')}</div>`;
+            `;
+        }).join('')}</div>`;
     },
 
     /* --- SECCIÓN GOOGLE DRIVE (SOLO ADMIN SUBE LINKS, ANIMADO POR COLOR DE CARPETA) --- */
