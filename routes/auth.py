@@ -38,7 +38,7 @@ def register():
             nombre,
             correo,
             hash_pass,
-            data.get('fecha_nac', 'OFICIAL 4.2'),
+            data.get('fecha_nac', 'OFICIAL 4.3'),
             apodo,
             cumpleanos,
             now_str,
