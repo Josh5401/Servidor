@@ -79,7 +79,7 @@ class TursoHTTPCursor:
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "JoshiArchive/4.2-oficial"
+                "User-Agent": "JoshiArchive/4.3-oficial"
             },
             method="POST"
         )
@@ -271,6 +271,27 @@ def ensure_about_table(cur):
             valor TEXT
         )
     ''')
+    try:
+        cur.execute("PRAGMA table_info(site_settings)")
+        cols = [str(row[1]).strip().lower() for row in cur.fetchall() if len(row) > 1]
+        if cols and ('clave' not in cols or 'valor' not in cols):
+            if 'key' in cols and 'value' in cols:
+                cur.execute("ALTER TABLE site_settings RENAME TO site_settings_legacy")
+                cur.execute('''
+                    CREATE TABLE site_settings (
+                        clave TEXT PRIMARY KEY,
+                        valor TEXT
+                    )
+                ''')
+                cur.execute("INSERT OR IGNORE INTO site_settings (clave, valor) SELECT key, value FROM site_settings_legacy")
+                cur.execute("DROP TABLE site_settings_legacy")
+            else:
+                if 'clave' not in cols:
+                    cur.execute("ALTER TABLE site_settings ADD COLUMN clave TEXT")
+                if 'valor' not in cols:
+                    cur.execute("ALTER TABLE site_settings ADD COLUMN valor TEXT")
+    except Exception:
+        pass
 
 
 def ensure_feedback_table(cur):
@@ -338,6 +359,7 @@ def init_db():
         ensure_user_images_table(cur)
         ensure_audio_tables(cur)
         ensure_drive_links_table(cur)
+        ensure_about_table(cur)
         ensure_feedback_table(cur)
 
         for col_def in [
@@ -375,7 +397,7 @@ def init_db():
             hash_pass = generate_password_hash('123095', method='pbkdf2:sha256')
             cur.execute('''
                 INSERT INTO usuarios (nombre, correo, password, rango, user_unico, fecha_nac)
-                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'OFICIAL 4.2')
+                VALUES ('Admin Joshi', ?, ?, 'Admin', 'Avion18', 'OFICIAL 4.3')
             ''', (mi_correo, hash_pass))
 
     try:
