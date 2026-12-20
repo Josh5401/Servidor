@@ -1,7 +1,7 @@
 import os
 import time
 from flask import Blueprint, request, jsonify
-from database import IS_VERCEL, USE_TURSO, LIVE_CODE_DIR, run_db
+from database import IS_VERCEL, USE_TURSO, LIVE_CODE_DIR, run_db, fetch_all_dicts, touch_presence
 from helpers import get_file_map, read_project_file, push_to_github
 
 admin_bp = Blueprint('admin', __name__)
@@ -37,7 +37,7 @@ def admin_users():
 
 @admin_bp.route('/api/admin/toggle_rank', methods=['POST'])
 def admin_toggle_rank():
-    data = request.json
+    data = request.get_json(silent=True) or {}
     user_id = data.get('id')
     nuevo_rango = data.get('rango')
 
@@ -66,7 +66,8 @@ def admin_toggle_rank():
 
 @admin_bp.route('/api/admin/delete_user', methods=['POST'])
 def admin_delete_user():
-    user_id = request.json.get('id')
+    data = request.get_json(silent=True) or {}
+    user_id = data.get('id')
 
     def _delete(conn):
         cur = conn.cursor()
@@ -90,7 +91,8 @@ def admin_delete_user():
 
 @admin_bp.route('/api/admin/load_file', methods=['POST'])
 def load_file():
-    filename = request.json.get('file')
+    data = request.get_json(silent=True) or {}
+    filename = data.get('file')
     try:
         return jsonify({"status": "success", "content": read_project_file(filename)})
     except Exception as e:
@@ -99,7 +101,7 @@ def load_file():
 
 @admin_bp.route('/api/admin/save_file', methods=['POST'])
 def save_file():
-    data = request.json
+    data = request.get_json(silent=True) or {}
     file_key = data['file']
     content = data['content']
     repo_path, orig_path = get_file_map()[file_key]
@@ -121,4 +123,3 @@ def save_file():
             return jsonify({"status": "success", "message": "Kernel Actualizado"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
-
