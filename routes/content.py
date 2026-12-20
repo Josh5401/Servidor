@@ -1,13 +1,16 @@
+import re
 import os
+import re
 import time
 import json
+import base64
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from flask import Blueprint, request, jsonify, current_app
 from database import (
-    run_db, fetch_one_dict, fetch_all_dicts, is_admin_user,
+    USE_TURSO, run_db, fetch_one_dict, fetch_all_dicts, is_admin_user,
     ensure_drive_links_table, ensure_about_table, ensure_feedback_table,
     ensure_user_images_table
 )
@@ -165,7 +168,7 @@ def save_about():
         if not is_admin_user(cur, correo):
             return "Solo el administrador puede editar Sobre Mí"
         ensure_about_table(cur)
-        cur.execute("SELECT clave FROM site_settings WHERE clave = 'about_me'")
+        cur.execute("SELECT valor FROM site_settings WHERE clave = 'about_me'")
         if cur.fetchone():
             cur.execute("UPDATE site_settings SET valor = ? WHERE clave = 'about_me'", (content,))
         else:
@@ -181,34 +184,66 @@ def save_about():
         return jsonify({"status": "error", "message": str(e)})
 
 
-# --- FEED AUTOMÁTICO DE YOUTUBE (@korean-studio01) ---
+# --- FEED AUTOMÁTICO DE YOUTUBE (@korean-studio01 y @KoreanStudioClips) ---
+ALLOWED_YOUTUBE_HANDLES = {
+    "@korean-studio01": "@korean-studio01",
+    "@koreanstudioclips": "@KoreanStudioClips"
+}
+
+
+def _extract_youtube_channel_id(html_page):
+    patterns = [
+        r'"externalId"\s*:\s*"(UC[a-zA-Z0-9_-]{22})"',
+        r'"channelId"\s*:\s*"(UC[a-zA-Z0-9_-]{22})"',
+        r'"browseId"\s*:\s*"(UC[a-zA-Z0-9_-]{22})"',
+        r'channel_id=(UC[a-zA-Z0-9_-]{22})',
+        r'youtube\.com/channel/(UC[a-zA-Z0-9_-]{22})'
+    ]
+    for pat in patterns:
+        m = re.search(pat, html_page)
+        if m:
+            return m.group(1)
+    return None
+
+
 @content_bp.route('/api/youtube_feed', methods=['POST'])
 def youtube_feed():
-    now = time.time()
-    if YOUTUBE_CACHE["videos"] and (now - YOUTUBE_CACHE["ts"]) < 300:
-        return jsonify({"status": "success", "videos": YOUTUBE_CACHE["videos"]})
+    data = request.get_json(silent=True) or {}
+    raw_handle = (data.get('handle') or '@korean-studio01').strip()
+    if not raw_handle.startswith('@'):
+        raw_handle = '@' + raw_handle
+    handle = ALLOWED_YOUTUBE_HANDLES.get(raw_handle.lower(), raw_handle)
+    cache_key = handle.lower()
 
-    handle_url = "https://www.youtube.com/@korean-studio01"
+    now = time.time()
+    cached = YOUTUBE_CACHE.get(cache_key)
+    if cached and cached.get("videos") and (now - cached.get("ts", 0)) < 300:
+        return jsonify({
+            "status": "success",
+            "handle": handle,
+            "channel_url": f"https://www.youtube.com/{handle}",
+            "videos": cached["videos"]
+        })
+
+    handle_url = f"https://www.youtube.com/{urllib.parse.quote(handle, safe='@-_.')}"
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        "Accept-Language": "es-MX,es;q=0.9,en;q=0.8"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
+        "Cookie": "SOCS=CAI; CONSENT=YES+cb"
     }
 
     try:
         req = urllib.request.Request(handle_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=12) as resp:
+        with urllib.request.urlopen(req, timeout=14) as resp:
             html_page = resp.read().decode("utf-8", errors="ignore")
 
-        m = re.search(r'"externalId"\s*:\s*"(UC[a-zA-Z0-9_-]{22})"', html_page)
-        if not m:
-            m = re.search(r'channel_id=(UC[a-zA-Z0-9_-]{22})', html_page)
-        if not m:
-            return jsonify({"status": "error", "message": "No se encontró el ID del canal"})
+        channel_id = _extract_youtube_channel_id(html_page)
+        if not channel_id:
+            return jsonify({"status": "error", "message": f"No se encontró el ID del canal {handle}"})
 
-        channel_id = m.group(1)
         rss_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"
         req_rss = urllib.request.Request(rss_url, headers=headers)
-        with urllib.request.urlopen(req_rss, timeout=12) as rresp:
+        with urllib.request.urlopen(req_rss, timeout=14) as rresp:
             xml_text = rresp.read().decode("utf-8", errors="ignore")
 
         root = ET.fromstring(xml_text)
@@ -236,18 +271,28 @@ def youtube_feed():
 
             videos.append({
                 "id": vid_id,
+                "channel": handle,
                 "title": title_el.text.strip() if title_el is not None and title_el.text else "Video",
                 "url": f"https://www.youtube.com/watch?v={vid_id}",
                 "thumbnail": f"https://i.ytimg.com/vi/{vid_id}/hqdefault.jpg",
                 "published": pub_str
             })
 
-        YOUTUBE_CACHE["ts"] = now
-        YOUTUBE_CACHE["videos"] = videos
-        return jsonify({"status": "success", "videos": videos})
+        YOUTUBE_CACHE[cache_key] = {"ts": now, "videos": videos}
+        return jsonify({
+            "status": "success",
+            "handle": handle,
+            "channel_url": f"https://www.youtube.com/{handle}",
+            "videos": videos
+        })
     except Exception as e:
-        if YOUTUBE_CACHE["videos"]:
-            return jsonify({"status": "success", "videos": YOUTUBE_CACHE["videos"]})
+        if cached and cached.get("videos"):
+            return jsonify({
+                "status": "success",
+                "handle": handle,
+                "channel_url": f"https://www.youtube.com/{handle}",
+                "videos": cached["videos"]
+            })
         return jsonify({"status": "error", "message": str(e)})
 
 
@@ -410,7 +455,7 @@ def upload_user_image():
             valor_img = f"data:{mime};base64,{base64.b64encode(raw_bytes).decode('utf-8')}"
         else:
             nombre_archivo = f"gal_{int(time.time() * 1000)}_{correo.replace('@', '_')}.jpg"
-            ruta = os.path.join(app.config['UPLOAD_FOLDER'], nombre_archivo)
+            ruta = os.path.join(current_app.config['UPLOAD_FOLDER'], nombre_archivo)
             with open(ruta, 'wb') as f:
                 f.write(raw_bytes)
             valor_img = nombre_archivo
